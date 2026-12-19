@@ -27,7 +27,7 @@ export async function resetDatabase() {
   } finally {
     client.release();
   }
-  await migrate();
+  await migrate(pool, () => {});
 }
 
 export async function createUser(role: Role) {
@@ -38,6 +38,9 @@ export async function createUser(role: Role) {
      VALUES ($1,$2,$3,$4,$5) RETURNING id`,
     [email, `Test ${role}`, role, await hashPassword(password), clock.now()],
   );
+  if (role === 'instructor') {
+    await pool.query('INSERT INTO instructors(user_id,hourly_rate_paise) VALUES ($1,30000)', [user.id]);
+  }
   const token = signToken(user.id, role);
-  return { id: user.id, email, password, token, auth: { Authorization: `Bearer ${token}` } };
+  return { id: user.id, email, password, token, auth: `Bearer ${token}` };
 }

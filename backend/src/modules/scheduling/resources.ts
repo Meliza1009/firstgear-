@@ -6,11 +6,10 @@ import {
 
 type Reader = Pick<PoolClient, 'query'>;
 export type Period = { startsAt: Date; endsAt: Date };
-export type VehicleRequest = Period & { vehicleType: VehicleType; learnerId: number; preferredId?: number };
+type VehicleWindow = Period & { vehicleType: VehicleType; learnerId: number };
+export type VehicleRequest = VehicleWindow & { preferredId?: number };
 
-export function puneTimestamp(date: Date) {
-  return new Date(date.getTime() + 330 * 60_000).toISOString().replace(/(\.000)?Z$/, '+05:30');
-}
+export { isoIst as puneTimestamp } from '../../lib/time.js';
 
 export async function schedulingRules(client: Reader) {
   const { rows } = await client.query(
@@ -31,18 +30,24 @@ export async function schedulingRules(client: Reader) {
   return { hours, lateHours: settings.late_cancel_hours ?? 3, pricePaise: settings.extra_lesson_price_paise ?? 45000 };
 }
 
-// The lesson and test routes must take the same learner lock before allocating
-// resources. The reservation table has only instructor and vehicle holds.
+// Lessons hold the instructor and vehicle. A test also holds the learner, even
+// without a school car. Respect that hold until its end or release by licensing.
 const commitments = `
   SELECT starts_at AS "startsAt",ends_at AS "endsAt" FROM lessons
     WHERE learner_id=$1 AND status='booked' AND starts_at < $3 AND ends_at > $2 AND id IS DISTINCT FROM $4
   UNION ALL
-  SELECT starts_at,ends_at FROM driving_tests
-    WHERE learner_id=$1 AND outcome='scheduled' AND starts_at < $3 AND ends_at > $2 AND id IS DISTINCT FROM $5`;
+  SELECT coalesce(lower(r.during),t.starts_at),coalesce(upper(r.during),t.ends_at)
+    FROM driving_tests t LEFT JOIN reservations r ON r.driving_test_id=t.id AND r.learner_id=t.learner_id
+    WHERE t.learner_id=$1 AND t.id IS DISTINCT FROM $5 AND (t.outcome='scheduled' OR r.id IS NOT NULL)
+      AND coalesce(r.during,tstzrange(t.starts_at,t.ends_at,'[)')) && tstzrange($2,$3,'[)')`;
+
+async function lockLearner(client: PoolClient, learnerId: number) {
+  await client.query('SELECT FROM learners WHERE id=$1 FOR NO KEY UPDATE', [learnerId]);
+}
 
 export async function lockLearnerIfFree(client: PoolClient, learnerId: number, period: Period,
   except: { lessonId?: number; drivingTestId?: number } = {}) {
-  await client.query('SELECT FROM learners WHERE id=$1 FOR NO KEY UPDATE', [learnerId]);
+  await lockLearner(client, learnerId);
   const busy = await client.query(commitments, [learnerId, period.startsAt, period.endsAt, except.lessonId, except.drivingTestId]);
   return busy.rowCount === 0;
 }
@@ -109,38 +114,36 @@ const vehicleFree = `v.is_active AND v.vehicle_type=$3
   AND NOT EXISTS (SELECT FROM vehicle_unavailability u WHERE u.vehicle_id=v.id
     AND u.starts_at < $2 AND (u.ends_at IS NULL OR u.ends_at > $1))
   AND NOT EXISTS (SELECT FROM reservations r
-    WHERE r.vehicle_id=v.id AND r.during && tstzrange($1,$2,'[)'))`;
+    WHERE r.vehicle_id=v.id AND r.during && tstzrange($1,$2,'[)')
+      AND ($4::int IS NULL OR r.driving_test_id IS DISTINCT FROM $4))`;
 
 const practiceMinutes = `(SELECT COALESCE(SUM(l.actual_minutes),0)::int FROM lessons l
-  WHERE l.learner_id=$4 AND l.vehicle_id=v.id AND l.status='completed')`;
+  WHERE l.learner_id=$5 AND l.vehicle_id=v.id AND l.status='completed')`;
 
-export async function rankTestCars(client: Reader, learnerId: number, period: Period) {
+export async function rankTestCars(client: PoolClient, input: VehicleWindow & { excludeTestId?: number }) {
+  // Licensing ranks before locking the selected vehicle, then ranks again on
+  // the same client. Acquire the learner first, just as for lessons and trials.
+  await lockLearner(client, input.learnerId);
   const { rows } = await client.query<{ vehicleId: number; label: string; practiceMinutes: number; free: boolean }>(
     `SELECT v.id AS "vehicleId",v.label,${practiceMinutes} AS "practiceMinutes",(${vehicleFree}) AS free
        FROM vehicles v WHERE v.is_active AND v.vehicle_type=$3 ORDER BY "practiceMinutes" DESC,v.id`,
-    [period.startsAt, period.endsAt, 'car', learnerId],
+    [input.startsAt, input.endsAt, input.vehicleType, input.excludeTestId, input.learnerId],
   );
   return rows;
 }
 
 export async function vehicleAvailable(client: Reader, vehicleId: number, type: VehicleType, period: Period) {
-  const result = await client.query(`SELECT FROM vehicles v WHERE v.id=$4 AND ${vehicleFree}`,
-    [period.startsAt, period.endsAt, type, vehicleId]);
+  const result = await client.query(`SELECT FROM vehicles v WHERE v.id=$5 AND ${vehicleFree}`,
+    [period.startsAt, period.endsAt, type, null, vehicleId]);
   return result.rowCount === 1;
-}
-
-// P3 can lock an explicitly selected car, then check it using a fresh snapshot.
-export async function lockTestCar(client: PoolClient, vehicleId: number, period: Period) {
-  const row = await client.query('SELECT FROM vehicles WHERE id=$1 FOR UPDATE', [vehicleId]);
-  return row.rowCount === 1 && await vehicleAvailable(client, vehicleId, 'car', period);
 }
 
 export async function pickVehicle(client: PoolClient, input: VehicleRequest) {
   const { startsAt, endsAt, vehicleType, learnerId, preferredId } = input;
   const { rows: [candidate] } = await client.query<{ id: number }>(
     `SELECT v.id FROM vehicles v WHERE ${vehicleFree}
-     ORDER BY (v.id=$5) DESC,${practiceMinutes} DESC,v.id LIMIT 1 FOR UPDATE OF v SKIP LOCKED`,
-    [startsAt, endsAt, vehicleType, learnerId, preferredId],
+     ORDER BY (v.id=$6) DESC,${practiceMinutes} DESC,v.id LIMIT 1 FOR UPDATE OF v SKIP LOCKED`,
+    [startsAt, endsAt, vehicleType, null, learnerId, preferredId],
   );
   return candidate && await vehicleAvailable(client, candidate.id, vehicleType, input) ? candidate.id : null;
 }
