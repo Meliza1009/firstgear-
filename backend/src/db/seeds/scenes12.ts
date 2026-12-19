@@ -24,7 +24,7 @@ interface LessonFixture {
   completed?: boolean;
 }
 
-async function addLesson(client: PoolClient, officeId: number, createdAt: Date,
+export async function addLesson(client: PoolClient, officeId: number, createdAt: Date,
   gapMinutes: number, fixture: LessonFixture): Promise<number> {
   const startsAt = instantFromIst(fixture.date, fixture.startMinutes);
   const endsAt = instantFromIst(fixture.date, fixture.startMinutes + fixture.durationMinutes);
@@ -59,14 +59,21 @@ async function addLesson(client: PoolClient, officeId: number, createdAt: Date,
   return lesson.id;
 }
 
-export async function seedScenes12(client: PoolClient, now: Date, passwordHash: string): Promise<void> {
+const studentNames = [
+  'Ananya Patil', 'Rhea Kulkarni', 'Tejas Joshi', 'Meera Iyer', 'Yash Sane',
+  'Aakash Bhat', 'Ishaan Pawar', 'Kavya Desai', 'Sameer Shaikh', 'Shreya Rao',
+  'Neha Kulkarni', 'Arnav Shah', 'Rohan More', 'Tara Bose', 'Manav Dubey',
+  'Avni Kale', 'Aarav Menon',
+];
+
+export type School = Awaited<ReturnType<typeof seedScenes12>>;
+
+export async function seedScenes12(client: PoolClient, now: Date, passwordHash: string) {
   const today = istDate(now);
   const bookingDate = istMinutes(now) < 7 * 60 ? today : addDays(today, 1);
-  const yesterday = addDays(bookingDate, -1);
+  const yesterday = addDays(today, -1);
   const enquiryDate = addDays(bookingDate, -8);
-  const enrolmentDate = addDays(bookingDate, -7);
   const enquiryAt = instantFromIst(enquiryDate, 10 * 60);
-  const enrolledAt = instantFromIst(enrolmentDate, 10 * 60);
   const { rows: [office] } = await client.query<{ id: number }>(
     "SELECT id FROM users WHERE email = 'office@firstgear.demo'",
   );
@@ -89,7 +96,7 @@ export async function seedScenes12(client: PoolClient, now: Date, passwordHash: 
   if (!office || courseByCode.size !== 3 || instructorRows.length !== 10 || vehicleRows.length !== 18 || !gap) {
     throw new Error('Base demo data is incomplete.');
   }
-  await client.query('UPDATE users SET created_at = $1', [enquiryAt]);
+  await client.query('UPDATE users SET created_at = $1', [instantFromIst(addDays(today, -100), 540)]);
 
   const fatherBirth = await client.query<{ birthOn: string }>(
     "SELECT ($1::date - INTERVAL '18 years')::date AS \"birthOn\"", [today],
@@ -107,7 +114,7 @@ export async function seedScenes12(client: PoolClient, now: Date, passwordHash: 
     { name: 'Arjun Nair', phone: '0000002004', birthOn: fatherBirth.rows[0].birthOn,
       source: 'walk_in', vehicleType: 'car', courseCode: 'car_licence', wantsTrial: false,
       status: 'open', followUpOn: addDays(today, 1), notes: 'Father enquired for his 18-year-old son.',
-      enquirerName: 'Demo Father', enquirerPhone: '0000002014' },
+      enquirerName: 'Satish Nair', enquirerPhone: '0000002014' },
     { name: 'Kabir Singh', phone: '0000002005', birthOn: '2002-07-08',
       source: 'whatsapp', vehicleType: 'car', courseCode: 'car_learner', wantsTrial: false,
       status: 'open', followUpOn: addDays(today, -1), notes: 'Follow-up is overdue.' },
@@ -137,41 +144,49 @@ export async function seedScenes12(client: PoolClient, now: Date, passwordHash: 
     startMinutes: 10 * 60, durationMinutes: 45, completed: true,
   });
 
-  const activeLearners: { learnerId: number; enrolmentId: number; pickupAddress: string }[] = [];
-  for (let number = 1; number <= 15; number += 1) {
-    const name = `Demo Learner ${String(number).padStart(2, '0')}`;
+  const students = [];
+  const pickupPoints: Record<number, string> = { 1: 'Kothrud bus depot', 5: 'Baner Road library', 7: 'Aundh post office' };
+  for (let number = 1; number <= studentNames.length; number += 1) {
+    const name = studentNames[number - 1];
+    const graduate = number > 15;
+    const enrolledDate = graduate ? addDays(today, -70)
+      : [1, 12].includes(number) ? addDays(today, -25)
+      : [9, 11, 13].includes(number) ? addDays(today, -12) : addDays(bookingDate, -7);
+    const enrolledAt = instantFromIst(enrolledDate, 600);
+    const appliedAt = instantFromIst(addDays(enrolledDate, -1), 600);
     const phone = `000001${String(number).padStart(4, '0')}`;
     const email = number === 1 ? 'learner@firstgear.demo' : `learner${number}@firstgear.demo`;
-    const courseCode = number >= 14 ? 'two_wheeler' : number === 13 ? 'car_licence' : 'car_learner';
+    const courseCode = [14, 15].includes(number) ? 'two_wheeler'
+      : [11, 13].includes(number) || graduate ? 'car_licence' : 'car_learner';
     const course = courseByCode.get(courseCode)!;
     const wantsPickup = [1, 5, 7].includes(number);
     const wantsWomanInstructor = [2, 8].includes(number);
-    const pickupAddress = wantsPickup ? `Demo pickup point ${number}` : '';
+    const pickupAddress = pickupPoints[number] ?? '';
     let userId: number;
     if (number === 1) {
       const { rows: [user] } = await client.query<{ id: number }>(`
-        UPDATE users SET full_name = $1, phone = $2 WHERE email = $3 RETURNING id
-      `, [name, phone, email]);
+        UPDATE users SET full_name = $1, phone = $2, created_at = $4 WHERE email = $3 RETURNING id
+      `, [name, phone, email, appliedAt]);
       userId = user.id;
     } else {
       const { rows: [user] } = await client.query<{ id: number }>(`
         INSERT INTO users (email, password_hash, full_name, phone, role, created_at)
         VALUES ($1, $2, $3, $4, 'learner', $5) RETURNING id
-      `, [email, passwordHash, name, phone, enquiryAt]);
+      `, [email, passwordHash, name, phone, appliedAt]);
       userId = user.id;
     }
     const { rows: [learner] } = await client.query<{ id: number; learnerCode: string }>(`
       INSERT INTO learners (user_id, full_name, phone, email, date_of_birth, address, created_at)
       VALUES ($1, $2, $3, $4, $5, $6, $7)
       RETURNING id, learner_code AS "learnerCode"
-    `, [userId, name, phone, email, '2003-01-01', pickupAddress, enquiryAt]);
+    `, [userId, name, phone, email, `${1993 + number % 12}-05-${String(10 + number)}`, pickupAddress, appliedAt]);
     const { rows: [enquiry] } = await client.query<{ id: number }>(`
       INSERT INTO enquiries (
         learner_id, source, vehicle_type, course_id, pickup_address, status,
         created_by, created_at
       ) VALUES ($1, $2, $3, $4, $5, 'enrolled', $6, $7) RETURNING id
     `, [learner.id, number % 3 === 0 ? 'whatsapp' : 'call', course.vehicleType,
-      course.id, pickupAddress, office.id, enquiryAt]);
+      course.id, pickupAddress, office.id, appliedAt]);
     const formText = `I, ${name} (${learner.learnerCode}), enrol in ${course.name} at FirstGear `
       + `for ${course.lessonsIncluded} ${course.vehicleType} lessons of ${course.lessonMinutes} minutes each.`;
     const { rows: [enrolment] } = await client.query<{ id: number }>(`
@@ -182,12 +197,19 @@ export async function seedScenes12(client: PoolClient, now: Date, passwordHash: 
       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id
     `, [learner.id, course.id, enquiry.id, course.vehicleType, course.lessonsIncluded,
       wantsPickup, pickupAddress, wantsWomanInstructor, formText, enrolledAt, office.id]);
-    await createEnrolmentInvoice(client, {
+    const invoice = await createEnrolmentInvoice(client, {
       learnerId: learner.id, enrolmentId: enrolment.id, courseId: course.id,
       lessonsPurchased: course.lessonsIncluded, governmentFees: [],
       createdBy: office.id, now: enrolledAt,
     });
-    activeLearners.push({ learnerId: learner.id, enrolmentId: enrolment.id, pickupAddress });
+    if (graduate) {
+      await client.query(`
+        INSERT INTO payments (invoice_id, amount_paise, method, client_ref, received_at, recorded_by)
+        VALUES ($1, $2, 'upi', $3, $4, $5)
+      `, [invoice.id, invoice.totalPaise, `graduate-${number}`, enrolledAt, office.id]);
+    }
+    students.push({ learnerId: learner.id, enrolmentId: enrolment.id, userId, pickupAddress, enrolledAt,
+      vehicleType: course.vehicleType, duration: course.lessonMinutes });
   }
 
   const { rows: [parent] } = await client.query<{ id: number }>(
@@ -196,10 +218,11 @@ export async function seedScenes12(client: PoolClient, now: Date, passwordHash: 
   await client.query(`
     INSERT INTO learner_parents (learner_id, parent_user_id, pays_for_course)
     VALUES ($1, $2, true)
-  `, [activeLearners[0].learnerId, parent.id]);
+  `, [students[0].learnerId, parent.id]);
 
   for (let number = 1; number <= 4; number += 1) {
-    const learner = activeLearners[number - 1];
+    // Leave the primary learner free to compete for the final 7 AM slot.
+    const learner = students[number === 1 ? 6 : number - 1];
     await addLesson(client, office.id, now, gap.minutes, {
       learnerId: learner.learnerId, enrolmentId: learner.enrolmentId,
       instructorId: instructorRows[number - 1].id,
@@ -209,20 +232,23 @@ export async function seedScenes12(client: PoolClient, now: Date, passwordHash: 
     });
   }
   await addLesson(client, office.id, now, gap.minutes, {
-    learnerId: activeLearners[4].learnerId, enrolmentId: activeLearners[4].enrolmentId,
+    learnerId: students[4].learnerId, enrolmentId: students[4].enrolmentId,
     instructorId: instructorRows[0].id, vehicleId: vehicleByLabel.get('Car 1')!,
     date: bookingDate, startMinutes: 8 * 60 + 15, durationMinutes: 45,
-    pickup: true, pickupAddress: activeLearners[4].pickupAddress,
+    pickup: true, pickupAddress: students[4].pickupAddress,
   });
 
   await client.query(`
     INSERT INTO instructor_absences (instructor_id, starts_at, ends_at, reason, created_by, created_at)
     VALUES ($1, $2, $3, $4, $5, $6)
   `, [instructorRows[5].id, instantFromIst(bookingDate, 6 * 60),
-    instantFromIst(bookingDate, 13 * 60), 'Demo morning leave', office.id, now]);
+    instantFromIst(bookingDate, 13 * 60), 'Morning leave', office.id, now]);
   await client.query(`
     INSERT INTO vehicle_unavailability (vehicle_id, kind, starts_at, ends_at, note, reported_by, created_at)
     VALUES ($1, 'garage', $2, $3, $4, $5, $6)
   `, [vehicleByLabel.get('Car 12')!, instantFromIst(bookingDate, 6 * 60),
-    instantFromIst(bookingDate, 13 * 60), 'Demo garage visit', office.id, now]);
+    instantFromIst(bookingDate, 13 * 60), 'Routine service', office.id, now]);
+
+  return { today, bookingDate, officeId: office.id, students, instructorIds: instructorRows.map(row => row.id),
+    vehicleByLabel, gapMinutes: gap.minutes };
 }
