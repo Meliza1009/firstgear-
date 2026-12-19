@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 168" fill="none">
+  <path fill="#e6efff" d="M45 134C2 98 34 54 84 59c60 6 62-61 134-44 57 14 32 68 50 79 18 11 17 29-7 40Z"/>
+  <path fill="#fff" d="M194 40a16 16 0 0 1 28-6q16-3 20 10h-66q3-10 18-4ZM72 78q5-15 20-7 21-24 30 7Z"/>
+  <g stroke="#98b7fa" stroke-width="3.5" stroke-linecap="round">
+    <path d="M11 134h278m-243 11h92m18 0h38m14 0h12"/>
+  </g>
+  <path fill="#bed4ff" d="M41 131v-21a14 14 0 0 1 23-11 21 21 0 0 1 37 12v20ZM201 131V92a23 23 0 0 1 46-2 16 16 0 0 1 17 16v25Z"/>
+  <path stroke="#0b2856" stroke-width="8" d="M103 65v64m96-64v64"/>
+  <path stroke="#2357e8" stroke-width="10" stroke-linecap="round" d="M90 128h26m70 0h26"/>
+  <rect x="75" y="52" width="152" height="40" rx="6" fill="#0b2856"/>
+  <rect x="75" y="48" width="152" height="40" rx="6" fill="#2357e8"/>
+  <path stroke="#fff" stroke-width="8" d="m96 57 12 11-12 11m30-22 12 11-12 11m30-22 12 11-12 11m30-22 12 11-12 11"/>
+  <g id="cone">
+    <path fill="#ff642e" d="M212 133l14-48c1-4 7-4 8 0l14 48Z"/>
+    <path fill="#eb441e" d="m232 83 3 50h13l-14-48Z"/>
+    <path fill="#fff" d="M223 95h14l2.5 9h-19ZM218 112h24l2.5 9h-29Z"/>
+    <rect x="206" y="129" width="48" height="8" rx="4" fill="#0b2856"/>
+  </g>
+  <use href="#cone" transform="translate(-231 -30) scale(1.32)"/>
+  <path stroke="#ff642e" stroke-width="4" stroke-linecap="round" d="m63 29 7 9m-20 4 10 4m19-26 2 12"/>
+</svg>
