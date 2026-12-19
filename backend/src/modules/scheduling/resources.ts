@@ -1,0 +1,159 @@
+import type { PoolClient } from 'pg';
+import { addDays, clockToMinutes, instantFromIst, istDate, istMinutes } from '../../lib/time.js';
+import {
+  defaultHours, type Hours, type Instructor, type SlotData, type Vehicle, type VehicleType,
+} from './availability.js';
+
+type Reader = Pick<PoolClient, 'query'>;
+export type Period = { startsAt: Date; endsAt: Date };
+export type VehicleRequest = Period & { vehicleType: VehicleType; learnerId: number; preferredId?: number };
+
+export function puneTimestamp(date: Date) {
+  return new Date(date.getTime() + 330 * 60_000).toISOString().replace(/(\.000)?Z$/, '+05:30');
+}
+
+export async function schedulingRules(client: Reader) {
+  const { rows } = await client.query(
+    `SELECT key,value FROM settings WHERE key=ANY($1::text[])`,
+    [['opening_time', 'closing_time', 'slot_step_minutes', 'morning_shift', 'evening_shift',
+      'extra_lesson_price_paise', 'late_cancel_hours']],
+  );
+  const settings = Object.fromEntries(rows.map(({ key, value }) => [key, value]));
+  const hours: Hours = {
+    open: settings.opening_time ? clockToMinutes(settings.opening_time) : defaultHours.open,
+    close: settings.closing_time ? clockToMinutes(settings.closing_time) : defaultHours.close,
+    step: settings.slot_step_minutes ?? defaultHours.step,
+    morningStart: settings.morning_shift ? clockToMinutes(settings.morning_shift.start) : defaultHours.morningStart,
+    morningEnd: settings.morning_shift ? clockToMinutes(settings.morning_shift.end) : defaultHours.morningEnd,
+    eveningStart: settings.evening_shift ? clockToMinutes(settings.evening_shift.start) : defaultHours.eveningStart,
+    eveningEnd: settings.evening_shift ? clockToMinutes(settings.evening_shift.end) : defaultHours.eveningEnd,
+  };
+  return { hours, lateHours: settings.late_cancel_hours ?? 3, pricePaise: settings.extra_lesson_price_paise ?? 45000 };
+}
+
+// The lesson and test routes must take the same learner lock before allocating
+// resources. The reservation table has only instructor and vehicle holds.
+const commitments = `
+  SELECT starts_at AS "startsAt",ends_at AS "endsAt" FROM lessons
+    WHERE learner_id=$1 AND status='booked' AND starts_at < $3 AND ends_at > $2 AND id IS DISTINCT FROM $4
+  UNION ALL
+  SELECT starts_at,ends_at FROM driving_tests
+    WHERE learner_id=$1 AND outcome='scheduled' AND starts_at < $3 AND ends_at > $2 AND id IS DISTINCT FROM $5`;
+
+export async function lockLearnerIfFree(client: PoolClient, learnerId: number, period: Period,
+  except: { lessonId?: number; drivingTestId?: number } = {}) {
+  await client.query('SELECT FROM learners WHERE id=$1 FOR NO KEY UPDATE', [learnerId]);
+  const busy = await client.query(commitments, [learnerId, period.startsAt, period.endsAt, except.lessonId, except.drivingTestId]);
+  return busy.rowCount === 0;
+}
+
+export async function slotData(client: Reader, day: string, hours: Hours,
+  learnerId?: number, lessonId?: number): Promise<SlotData> {
+  const from = instantFromIst(day, 0);
+  const to = instantFromIst(addDays(day, 1), 0);
+  const learnerBlocks = learnerId
+    ? (await client.query<Period>(commitments, [learnerId, from, to, lessonId, null])).rows : [];
+  const { rows: teachers } = await client.query<Omit<Instructor, 'blocks'>>(
+    `SELECT id, is_active AS "isActive", is_woman AS "isWoman",
+            works_morning AS "worksMorning", works_evening AS "worksEvening" FROM instructors WHERE is_active`,
+  );
+  const { rows: fleet } = await client.query<Omit<Vehicle, 'blocks'>>(
+    'SELECT id, is_active AS "isActive", vehicle_type AS "vehicleType" FROM vehicles WHERE is_active',
+  );
+  const instructors = new Map<number, Instructor>(teachers.map(i => [i.id, { ...i, blocks: [] }]));
+  const vehicles = new Map<number, Vehicle>(fleet.map(v => [v.id, { ...v, blocks: [] }]));
+  const { rows } = await client.query(
+    `SELECT instructor_id,vehicle_id,lower(during) AS "startsAt",upper(during) AS "endsAt"
+       FROM reservations WHERE during && tstzrange($1,$2,'[)') AND ($3::int IS NULL OR lesson_id IS DISTINCT FROM $3)
+     UNION ALL SELECT instructor_id,NULL,starts_at,ends_at FROM instructor_absences
+       WHERE starts_at < $2 AND ends_at > $1
+     UNION ALL SELECT NULL,vehicle_id,starts_at,ends_at FROM vehicle_unavailability
+       WHERE starts_at < $2 AND (ends_at IS NULL OR ends_at > $1)`,
+    [from, to, lessonId],
+  );
+  for (const row of rows) {
+    const resource = row.vehicle_id ? vehicles.get(row.vehicle_id) : instructors.get(row.instructor_id);
+    resource?.blocks.push({ startsAt: row.startsAt, endsAt: row.endsAt });
+  }
+  return { hours, learnerBlocks, instructors: [...instructors.values()], vehicles: [...vehicles.values()] };
+}
+
+const instructorFree = `i.is_active AND (NOT $3::boolean OR i.is_woman)
+  AND ((i.works_morning AND i.works_evening)
+    OR (i.works_morning AND $4::int >= $6::int AND $5::int <= $7::int)
+    OR (i.works_evening AND $4::int >= $8::int AND $5::int <= $9::int))
+  AND NOT EXISTS (SELECT FROM instructor_absences a
+    WHERE a.instructor_id=i.id AND a.starts_at < $2 AND a.ends_at > $1)
+  AND NOT EXISTS (SELECT FROM reservations r
+    WHERE r.instructor_id=i.id AND r.during && tstzrange($1,$2,'[)'))`;
+
+export async function pickInstructor(client: PoolClient, period: Period, woman: boolean, hours: Hours, preferredId?: number) {
+  const { startsAt, endsAt } = period;
+  const day = istDate(startsAt);
+  const args = [startsAt, endsAt, woman, istMinutes(startsAt), istMinutes(endsAt),
+    hours.morningStart, hours.morningEnd, hours.eveningStart, hours.eveningEnd];
+  const { rows: [candidate] } = await client.query<{ id: number }>(
+    `SELECT i.id FROM instructors i WHERE ${instructorFree}
+      ORDER BY (i.id=$10) DESC, (SELECT count(*) FROM reservations r
+        WHERE r.instructor_id=i.id AND r.during && tstzrange($11,$12,'[)')), i.id
+      LIMIT 1 FOR UPDATE OF i SKIP LOCKED`,
+    [...args, preferredId, instantFromIst(day, 0), instantFromIst(addDays(day, 1), 0)],
+  );
+  if (!candidate) return null;
+  // A resource may have been booked or blocked after the first statement took its snapshot.
+  const check = await client.query(`SELECT FROM instructors i WHERE i.id=$10 AND ${instructorFree}`, [...args, candidate.id]);
+  return check.rowCount ? candidate.id : null;
+}
+
+const vehicleFree = `v.is_active AND v.vehicle_type=$3
+  AND NOT EXISTS (SELECT FROM vehicle_unavailability u WHERE u.vehicle_id=v.id
+    AND u.starts_at < $2 AND (u.ends_at IS NULL OR u.ends_at > $1))
+  AND NOT EXISTS (SELECT FROM reservations r
+    WHERE r.vehicle_id=v.id AND r.during && tstzrange($1,$2,'[)'))`;
+
+const practiceMinutes = `(SELECT COALESCE(SUM(l.actual_minutes),0)::int FROM lessons l
+  WHERE l.learner_id=$4 AND l.vehicle_id=v.id AND l.status='completed')`;
+
+export async function rankTestCars(client: Reader, learnerId: number, period: Period) {
+  const { rows } = await client.query<{ vehicleId: number; label: string; practiceMinutes: number; free: boolean }>(
+    `SELECT v.id AS "vehicleId",v.label,${practiceMinutes} AS "practiceMinutes",(${vehicleFree}) AS free
+       FROM vehicles v WHERE v.is_active AND v.vehicle_type=$3 ORDER BY "practiceMinutes" DESC,v.id`,
+    [period.startsAt, period.endsAt, 'car', learnerId],
+  );
+  return rows;
+}
+
+export async function vehicleAvailable(client: Reader, vehicleId: number, type: VehicleType, period: Period) {
+  const result = await client.query(`SELECT FROM vehicles v WHERE v.id=$4 AND ${vehicleFree}`,
+    [period.startsAt, period.endsAt, type, vehicleId]);
+  return result.rowCount === 1;
+}
+
+// P3 can lock an explicitly selected car, then check it using a fresh snapshot.
+export async function lockTestCar(client: PoolClient, vehicleId: number, period: Period) {
+  const row = await client.query('SELECT FROM vehicles WHERE id=$1 FOR UPDATE', [vehicleId]);
+  return row.rowCount === 1 && await vehicleAvailable(client, vehicleId, 'car', period);
+}
+
+export async function pickVehicle(client: PoolClient, input: VehicleRequest) {
+  const { startsAt, endsAt, vehicleType, learnerId, preferredId } = input;
+  const { rows: [candidate] } = await client.query<{ id: number }>(
+    `SELECT v.id FROM vehicles v WHERE ${vehicleFree}
+     ORDER BY (v.id=$5) DESC,${practiceMinutes} DESC,v.id LIMIT 1 FOR UPDATE OF v SKIP LOCKED`,
+    [startsAt, endsAt, vehicleType, learnerId, preferredId],
+  );
+  return candidate && await vehicleAvailable(client, candidate.id, vehicleType, input) ? candidate.id : null;
+}
+
+export async function reserveVehicle(client: PoolClient, id: number, period: Period,
+  target: { lessonId: number } | { drivingTestId: number }) {
+  await client.query(
+    `INSERT INTO reservations(vehicle_id,during,lesson_id,driving_test_id) VALUES ($1,tstzrange($2,$3,'[)'),$4,$5)`,
+    [id, period.startsAt, period.endsAt, 'lessonId' in target ? target.lessonId : null,
+      'drivingTestId' in target ? target.drivingTestId : null],
+  );
+}
+
+export function exclusionConflict(error: unknown) {
+  return typeof error === 'object' && error !== null && 'code' in error && error.code === '23P01';
+}
