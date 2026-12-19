@@ -36,7 +36,7 @@ export function UserMenu() {
       }
       items={[
         { label: 'My account', icon: UserCircle, onSelect: () => navigate('/account') },
-        { label: 'Sign out', icon: SignOut, onSelect: () => { signOut(); navigate('/login', { replace: true }) } },
+        { label: 'Sign out', icon: SignOut, onSelect: signOut },
       ]}
     />
   )

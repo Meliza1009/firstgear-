@@ -2,10 +2,10 @@ import {
   ArrowRight, Buildings, ChartLineUp, EnvelopeSimple, Eye, EyeSlash, HandHeart, LockKey,
   MapPin, SteeringWheel, Student, type Icon,
 } from '@phosphor-icons/react'
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
 import { useForm } from 'react-hook-form'
 import { Navigate, useLocation } from 'react-router-dom'
-import { errorMessage } from '../api/client'
+import { errorCode, errorMessage } from '../api/client'
 import { sampleEnabled } from '../api/sample'
 import { SAMPLE_USERS } from '../api/sample-data'
 import road from '../assets/ghats.webp'
@@ -54,6 +54,7 @@ export default function LoginPage() {
   const [sampleRole, setSampleRole] = useState<Role | null>(null)
   const {
     register,
+    resetField,
     setFocus,
     setValue,
     watch,
@@ -70,6 +71,23 @@ export default function LoginPage() {
   }
 
   const busy = isSubmitting || sampleRole !== null
+
+  function chooseAccount(address: string) {
+    setFormError(null)
+    setShowPassword(false)
+    setValue('email', address, { shouldValidate: true })
+    resetField('password')
+    setFocus('password')
+  }
+
+  function submitForm(event: FormEvent<HTMLFormElement>) {
+    // Password managers can fill an input without dispatching a change event.
+    const fields = new FormData(event.currentTarget)
+    setValue('email', String(fields.get('email') ?? ''))
+    setValue('password', String(fields.get('password') ?? ''))
+    return handleSubmit(data => submit(data))(event)
+  }
+
   async function submit({ email, password }: LoginForm, role?: Role) {
     if (busy) return
     if (role) setSampleRole(role)
@@ -77,7 +95,12 @@ export default function LoginPage() {
     try {
       await signIn(email, password, !!role)
     } catch (error) {
-      if (!applyServerErrors(error, setError)) setFormError(errorMessage(error))
+      if (seededAccounts && errorCode(error) === 'BAD_CREDENTIALS') {
+        setFormError('Check your email and password. If your browser filled in a password, replace it with the current one for this account.')
+        setFocus('password', { shouldSelect: true })
+      } else if (!applyServerErrors(error, setError)) {
+        setFormError(errorMessage(error))
+      }
     } finally {
       setSampleRole(null)
     }
@@ -92,7 +115,7 @@ export default function LoginPage() {
             <h1 className="text-[2.125rem] leading-[1.08] font-bold tracking-[-0.04em] text-gray-950 sm:text-[2.75rem]">Welcome back</h1>
             <p className="mt-2.5 text-base text-gray-600 sm:text-[1.0625rem]">Sign in to your driving school account.</p>
 
-            <form onSubmit={handleSubmit((data) => submit(data))} noValidate className="mt-7 grid gap-5 sm:mt-9">
+            <form onSubmit={submitForm} noValidate className="mt-7 grid gap-5 sm:mt-9">
               {formError && <Alert tone="danger">{formError}</Alert>}
               <TextField
                 label="Email address"
@@ -135,7 +158,7 @@ export default function LoginPage() {
             {sampleEnabled || seededAccounts ? (
               <section className="mt-9 sm:mt-11" aria-labelledby="sample-logins">
                 <h2 id="sample-logins" className="flex items-center gap-4 text-sm font-medium tracking-normal text-gray-600 before:h-px before:flex-1 before:bg-gray-200 after:h-px after:flex-1 after:bg-gray-200">
-                  {seededAccounts ? 'Choose a school login' : 'Try a demo account'}
+                  {seededAccounts ? 'Fill in a demo email' : 'Try a demo account'}
                 </h2>
                 <div className="mt-5 grid grid-cols-5 gap-1.5 sm:gap-2.5">
                   {SAMPLE_USERS.map((sample) => {
@@ -148,15 +171,9 @@ export default function LoginPage() {
                         disabled={busy}
                         aria-busy={sampleRole === sample.role || undefined}
                         aria-pressed={seededAccounts ? selectedAddress === address : undefined}
-                        onClick={() => {
-                          if (seededAccounts) {
-                            setFormError(null)
-                            setValue('email', address, { shouldValidate: true })
-                            setFocus('password')
-                          } else {
-                            void submit({ email: sample.email, password: '' }, sample.role)
-                          }
-                        }}
+                        onClick={() => seededAccounts
+                          ? chooseAccount(address)
+                          : submit({ email: sample.email, password: '' }, sample.role)}
                         className="flex min-h-19 flex-col items-center justify-center gap-2 rounded-xl text-[0.75rem] font-semibold text-gray-800 ring-1 ring-gray-200 ring-inset transition duration-200 hover:-translate-y-0.5 hover:bg-brand-50 hover:text-brand-800 hover:ring-brand-300 active:translate-y-0 disabled:opacity-60 sm:min-h-21 sm:text-sm aria-pressed:bg-brand-50 aria-pressed:ring-brand-500"
                       >
                         {sampleRole === sample.role ? <Spinner className="size-6" /> : <IconFor weight="duotone" className="size-6 text-brand-600" aria-hidden />}
