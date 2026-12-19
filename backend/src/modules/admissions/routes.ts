@@ -22,8 +22,7 @@ export function admissionsRouter(deps: Admissions): Router {
   });
   router.patch('/enquiries/:id', office, async (req, res) => {
     const { id } = idParams.parse(req.params);
-    const { notes } = schema.closeEnquiry.parse(req.body);
-    res.json(await admissions.closeEnquiry(deps, id, notes));
+    res.json(await admissions.editEnquiry(deps, id, schema.editEnquiry.parse(req.body)));
   });
 
   router.get('/learners', requireRole('owner', 'office', 'instructor'), async (req, res) => {

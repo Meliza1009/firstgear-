@@ -40,7 +40,7 @@ it('A18 saves papers, service, and fuel and shows dates and whole-paise totals',
   });
 });
 
-it('A18 traces only the booked interval and lets staff assign an untraced fine', async () => {
+it('A18 traces the booked interval and the instructor between lessons, with staff override', async () => {
   const { office, learners: [learner], instructors: [teacher] } = await operationsFixture({ cars: 1 });
   const at = (time: string) => `2026-12-21T${time}:00+05:30`;
   const lesson = (time: string) => bookLesson(learner.auth, learner.enrolmentId, at(time)).expect(201);
@@ -55,13 +55,57 @@ it('A18 traces only the booked interval and lets staff assign an untraced fine',
     learnerName: first.learnerName, instructorName: first.instructorName,
   });
   const { body: gap } = await record('07:45');
-  expect(gap.fine).toMatchObject({ tracedBy: 'none', lessonId: null, instructorId: null, learnerId: null });
-  expect(gap.trace).toMatchObject({ before: { lessonId: first.id }, after: { lessonId: second.id } });
+  expect(gap.fine).toMatchObject({ tracedBy: 'system', traceBasis: 'between_lessons', lessonId: null, instructorId: first.instructorId, learnerId: null });
+  expect(gap.trace).toMatchObject({ basis: 'between_lessons', before: { lessonId: first.id }, after: { lessonId: second.id } });
   const path = `/api/fines/${gap.fine.id}`;
   await api().patch(path).set('Authorization', office.auth).send({}).expect(400);
   await api().patch(path).set('Authorization', teacher.auth).send({ instructorId: teacher.id }).expect(403);
   const assigned = await api().patch(path).set('Authorization', office.auth).send({ instructorId: teacher.id }).expect(200);
-  expect(assigned.body).toMatchObject({ tracedBy: 'staff', instructorId: teacher.id, learnerId: null });
+  expect(assigned.body).toMatchObject({ tracedBy: 'staff', traceBasis: 'manual', instructorId: teacher.id, learnerId: null });
   const fines = await api().get('/api/fines').set('Authorization', office.auth).expect(200);
   expect(fines.body).toEqual([assigned.body, match.fine]);
+});
+
+it('A33 / A27 adds a bookable car and warns of bookings beyond the final insured day', async () => {
+  const { office, instructors: [instructor], learners: [learner] } = await operationsFixture({ cars: 0 });
+  const input = { label: 'School car', plate: 'demo-01', vehicleType: 'car', nextServiceDueOn: '2027-02-03' };
+  const create = () => api().post('/api/vehicles').send(input);
+  await create().set('Authorization', instructor.auth).expect(403);
+  const { body: vehicle } = await create().set('Authorization', office.auth).expect(201);
+  expect(vehicle).toMatchObject({ ...input, plate: 'DEMO-01', insuranceExpiresOn: null, status: 'available' });
+  const path = `/api/vehicles/${vehicle.id}`;
+  const edit = (fields: object) => api().patch(path).set('Authorization', office.auth).send(fields);
+  await api().post('/api/vehicles').set('Authorization', office.auth)
+    .send({ ...input, label: 'Duplicate', plate: 'DEMO-01' }).expect(409)
+    .expect(response => expect(response.body.code).toBe('PLATE_IN_USE'));
+  await api().patch(path).set('Authorization', learner.auth).send({ label: 'Changed' }).expect(403);
+  await edit({ insuranceExpiresOn: 'not a date' }).expect(400);
+  const { body: lesson } = await bookLesson(learner.auth, learner.enrolmentId, '2026-12-25T12:00:00+05:30').expect(201);
+  const { body: edited } = await edit({ insuranceExpiresOn: '2026-12-24' }).expect(200);
+  expect(edited).toMatchObject({ lessonsAfterInsurance: 1, nextServiceDueOn: input.nextServiceDueOn });
+  const { body: detail } = await api().get(path).set('Authorization', office.auth).expect(200);
+  expect(detail.insuranceConflicts).toMatchObject([{ id: lesson.id, learnerName: lesson.learnerName }]);
+  const slots = async (date: string) => (await api().get('/api/availability').set('Authorization', office.auth)
+    .query({ vehicleType: 'car', date }).expect(200)).body.slots;
+  expect((await slots('2026-12-24')).length).toBeGreaterThan(0);
+  expect(await slots('2026-12-25')).toEqual([]);
+  await bookLesson(learner.auth, learner.enrolmentId, '2026-12-25T13:00:00+05:30').expect(409);
+  await edit({ isActive: false }).expect(409);
+  const { body: extended } = await edit({ insuranceExpiresOn: '2026-12-25' }).expect(200);
+  expect(extended.lessonsAfterInsurance).toBe(0);
+});
+
+it('A16 cancels only future garage visits and restores lessons that are now covered', async () => {
+  const { office, cars: [vehicle], learners: [learner] } = await operationsFixture({ cars: 1 });
+  await bookLesson(learner.auth, learner.enrolmentId, '2026-12-21T08:00:00+05:30').expect(201);
+  const add = (start: string) => api().post(`/api/vehicles/${vehicle.id}/garage`).set('Authorization', office.auth)
+    .send({ startsAt: `2026-12-21T${start}:00+05:30`, endsAt: '2026-12-21T10:00:00+05:30' }).expect(201);
+  const cancel = (id: number) => api().delete(`/api/vehicle-unavailability/${id}`).set('Authorization', office.auth);
+  const { body: planned } = await add('07:00');
+  expect(planned.needsReschedule).toHaveLength(1);
+  await cancel(planned.unavailability.id).expect(204);
+  expect((await pool.query('SELECT needs_reschedule FROM lessons')).rows).toEqual([{ needs_reschedule: false }]);
+  const { body: started } = await add('06:00');
+  await cancel(started.unavailability.id).expect(409)
+    .expect(response => expect(response.body.code).toBe('ALREADY_STARTED'));
 });

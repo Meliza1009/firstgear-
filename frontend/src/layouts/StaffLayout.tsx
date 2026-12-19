@@ -4,6 +4,7 @@ import { Link, NavLink, Outlet } from 'react-router-dom'
 import { useAuth } from '../auth/context'
 import road from '../assets/ghats.webp'
 import { Logo } from '../components/Logo'
+import Notifications from '../components/Notifications'
 import { SampleBadge } from '../components/SampleBadge'
 import { Button, PageSpinner, Sheet } from '../components/ui'
 import { UserMenu } from '../components/UserMenu'
@@ -59,10 +60,10 @@ export function StaffLayout() {
         <Link to={HOME[user.role]} className="flex h-19 shrink-0 items-center self-start rounded-lg px-3">
           <Logo />
         </Link>
-        <div className="my-6">
+        <div className="my-4">
           <StaffNav sections={sections} />
         </div>
-        <div className="mt-auto mb-4 hidden shrink-0 overflow-hidden rounded-xl bg-brand-50 [@media(min-height:720px)]:block">
+        <div className="mt-auto mb-4 hidden shrink-0 overflow-hidden rounded-xl bg-brand-50 [@media(min-height:825px)]:block">
           <div className="flex items-center gap-1.5 px-3.5 pt-3 text-sm font-semibold text-brand-950">
             <MapPin className="size-4 text-brand-600" weight="fill" aria-hidden />
             Pune, India
@@ -73,12 +74,12 @@ export function StaffLayout() {
 
       <div className="min-w-0">
         <header className="sticky top-0 z-30 border-b border-gray-200 bg-white/95 pt-[env(safe-area-inset-top)] backdrop-blur-md">
-          <div className="mx-auto flex h-17 max-w-[90rem] items-center justify-between gap-2 px-4 sm:px-6 lg:h-19 xl:px-10">
+          <div className="mx-auto flex h-17 max-w-[90rem] items-center justify-between gap-1 px-3 sm:px-6 lg:h-19 xl:px-10">
             <time dateTime={today} className="hidden items-center gap-2.5 font-medium text-gray-700 lg:flex">
               <CalendarBlank className="size-[1.375rem] text-brand-600" weight="duotone" aria-hidden />
               {formatLongDate(today)}
             </time>
-            <div className="flex items-center gap-1.5 sm:gap-3 lg:hidden">
+            <div className="flex items-center gap-0.5 sm:gap-3 lg:hidden">
               <Button variant="ghost" className="-ml-3 max-sm:px-2" aria-label="Menu" onClick={() => setMenuOpen(true)}>
                 <List className="size-6" aria-hidden />
                 <span className="sr-only sm:not-sr-only">Menu</span>
@@ -87,8 +88,9 @@ export function StaffLayout() {
                 <Logo />
               </Link>
             </div>
-            <div className="flex items-center gap-1.5 sm:gap-4">
+            <div className="flex items-center gap-0.5 min-[400px]:gap-1.5 sm:gap-4">
               <SampleBadge />
+              <Notifications />
               <UserMenu />
             </div>
           </div>

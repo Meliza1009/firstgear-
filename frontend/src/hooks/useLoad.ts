@@ -30,6 +30,7 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[]): Loaded<T> {
       .finally(() => {
         if (run === latest.current) setLoading(false)
       })
+    return () => { latest.current++ }
   }, [...deps, tick])
 
   const reload = useCallback(() => setTick((n) => n + 1), [])

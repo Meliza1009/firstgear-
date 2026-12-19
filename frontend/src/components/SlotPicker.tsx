@@ -1,6 +1,7 @@
 import { MoonStars, Sun, SunHorizon, type Icon } from '@phosphor-icons/react'
 import { useEffect, useRef } from 'react'
-import { addDays, dayOfMonth, formatLongDate, formatTime, formatWeekday, puneDate, puneHour } from '../lib/format'
+import type { SlotConflict } from '../api/scheduling'
+import { addDays, dayOfMonth, formatDay, formatLongDate, formatTime, formatWeekday, puneDate, puneHour } from '../lib/format'
 import { Alert, Button, Skeleton } from './ui'
 
 const DAYS_SHOWN = 14
@@ -20,14 +21,19 @@ interface SlotPickerProps {
   selected: string | null
   onSelect: (startsAt: string) => void
   /** Times the server offered after the chosen one was taken. */
-  alternatives?: string[]
+  conflict: SlotConflict | null
 }
 
 /** Pick a day, then one of the free start times the server returned. It never decides what is free itself. */
-export function SlotPicker({ date, onDateChange, slots, loading, error, selected, onSelect, alternatives }: SlotPickerProps) {
+export function SlotPicker({ date, onDateChange, slots, loading, error, selected, onSelect, conflict }: SlotPickerProps) {
   const today = puneDate()
   const days = Array.from({ length: DAYS_SHOWN }, (_, i) => addDays(today, i))
   const strip = useRef<HTMLDivElement>(null)
+
+  const suggestions = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (conflict) suggestions.current?.scrollIntoView({ block: 'nearest' })
+  }, [conflict])
 
   useEffect(() => {
     strip.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
@@ -35,16 +41,21 @@ export function SlotPicker({ date, onDateChange, slots, loading, error, selected
 
   const slotButton = (iso: string) => {
     const active = selected === iso
+    const otherDay = puneDate(iso) !== date
     return (
       <button
         key={iso}
         type="button"
-        onClick={() => onSelect(iso)}
+        onClick={() => {
+          if (otherDay) onDateChange(puneDate(iso))
+          onSelect(iso)
+        }}
         aria-pressed={active}
         className={`h-11 rounded-lg text-[15px] font-semibold tabular-nums ring-inset transition-[background-color,box-shadow,color,transform] duration-150 ease-snappy active:translate-y-px ${
           active ? 'bg-brand-600 text-white' : 'bg-brand-50 text-brand-800 hover:bg-brand-100'
         }`}
       >
+        {otherDay && <span className="block text-xs">{formatDay(iso)}</span>}
         {formatTime(iso)}
       </button>
     )
@@ -87,11 +98,15 @@ export function SlotPicker({ date, onDateChange, slots, loading, error, selected
         </label>
       </div>
 
-      {alternatives && alternatives.length > 0 && (
-        <Alert tone="warning" title="That time has just been taken" className="mt-4">
-          <p>Choose another time nearby.</p>
-          <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-3">{alternatives.map(slotButton)}</div>
-        </Alert>
+      {conflict && (
+        <div ref={suggestions} className="mt-4">
+          <Alert tone="warning" title={conflict.message}>
+            <p>Choose another time.</p>
+            {conflict.alternatives.length > 0 && (
+              <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-3">{conflict.alternatives.map(slotButton)}</div>
+            )}
+          </Alert>
+        </div>
       )}
 
       <div className="mt-4">

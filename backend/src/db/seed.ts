@@ -5,7 +5,12 @@ import { hashPassword } from '../lib/password.js';
 import { pool, withTransaction } from './pool.js';
 import { courses, settings, skills } from './seeds/base.js';
 import { seedScenes12 } from './seeds/scenes12.js';
-import { seedScenes35 } from './seeds/scenes35.js';
+import { seedQuiz } from './seeds/quiz.js';
+import { seedTraining } from './seeds/training.js';
+import { seedLicences } from './seeds/licences.js';
+import { seedTimetable } from './seeds/timetable.js';
+import { seedFleet } from './seeds/fleet.js';
+import { seedFinance } from './seeds/finance.js';
 
 export interface SeedOptions {
   reset?: boolean;
@@ -46,8 +51,6 @@ export async function seed({ reset = false, demoNow }: SeedOptions = {}): Promis
   if (reset && process.env.ALLOW_SEED_RESET !== 'true') {
     throw new Error('Set ALLOW_SEED_RESET=true to allow --reset.');
   }
-  const offsetSeconds = clockOffsetSeconds(demoNow);
-
   return withTransaction(async (client) => {
     await client.query('SELECT pg_advisory_xact_lock($1)', [seedLockKey]);
     const existing = await client.query('SELECT 1 FROM users LIMIT 1');
@@ -57,6 +60,7 @@ export async function seed({ reset = false, demoNow }: SeedOptions = {}): Promis
     const demoPassword = process.env.DEMO_PASSWORD;
     if (!demoPassword?.trim()) throw new Error('Set DEMO_PASSWORD before seeding.');
     const passwordHash = await hashPassword(demoPassword);
+    const offsetSeconds = clockOffsetSeconds(demoNow);
     clock.setOffsetSeconds(offsetSeconds);
     const seededAt = clock.now();
 
@@ -86,23 +90,27 @@ export async function seed({ reset = false, demoNow }: SeedOptions = {}): Promis
       ]);
     }
 
-    for (const role of ['owner', 'office', 'learner', 'parent'] as const) {
+    const names = { owner: 'Vikram Joshi', office: 'Sneha Kulkarni', learner: 'Ananya Patil', parent: 'Suresh Patil' };
+    for (const [index, [role, name]] of Object.entries(names).entries()) {
       await client.query(`
         INSERT INTO users (email, password_hash, full_name, phone, role, created_at)
         VALUES ($1, $2, $3, $4, $5, $6)
-      `, [`${role}@firstgear.demo`, passwordHash, `Demo ${role}`, '0000000000', role, seededAt]);
+      `, [`${role}@firstgear.demo`, passwordHash, name, `000000010${index}`, role, seededAt]);
     }
 
-    for (let number = 1; number <= 10; number += 1) {
+    const instructors = ['Prakash Shinde', 'Sonal Jadhav', 'Kiran More', 'Ashok Kamat', 'Anjali Patwardhan',
+      'Vishal Raut', 'Akshay Deo', 'Reshma Shah', 'Sachin Deshpande', 'Sagar Dalvi'];
+    for (const [index, name] of instructors.entries()) {
+      const number = index + 1;
       const user = await client.query<{ id: number }>(`
         INSERT INTO users (email, password_hash, full_name, phone, role, created_at)
         VALUES ($1, $2, $3, $4, 'instructor', $5) RETURNING id
-      `, [`instructor${number}@firstgear.demo`, passwordHash, `Demo Instructor ${number}`,
+      `, [`instructor${number}@firstgear.demo`, passwordHash, name,
         `0000001${String(number).padStart(3, '0')}`, seededAt]);
       await client.query(`
         INSERT INTO instructors (user_id, is_woman, works_morning, works_evening, hourly_rate_paise)
         VALUES ($1, $2, $3, $4, $5)
-      `, [user.rows[0].id, [2, 5, 8].includes(number), number <= 6, number >= 6, 30000]);
+      `, [user.rows[0].id, [2, 5, 8].includes(number), number <= 7, number >= 6, 30000]);
     }
 
     for (const [vehicleType, prefix, count] of [
@@ -122,8 +130,13 @@ export async function seed({ reset = false, demoNow }: SeedOptions = {}): Promis
         [skill.vehicleType, skill.name, skill.sortOrder],
       );
     }
-    await seedScenes12(client, seededAt, passwordHash);
-    await seedScenes35(client, seededAt);
+    await seedQuiz(client);
+    const school = await seedScenes12(client, seededAt, passwordHash);
+    await seedTraining(client, school);
+    await seedLicences(client, school, seededAt);
+    await seedTimetable(client, school, seededAt);
+    await seedFleet(client, seededAt, school);
+    await seedFinance(client, seededAt, school.officeId);
     return true;
   });
 }

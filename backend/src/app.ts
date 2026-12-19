@@ -82,8 +82,10 @@ export const app = express();
 app.use(helmet());
 app.use(cors({ origin: config.frontendUrls }));
 const json = express.json({ limit: '1mb' });
+const signatureJson = express.json({ limit: '3mb' }); // Base64 representation of up to 2 MB.
 app.use((req, res, next) => {
   if (req.method === 'POST' && /^\/api\/learners\/[^/]+\/files\/?$/i.test(req.path)) return next();
+  if (req.method === 'POST' && /^\/api\/enrolments\/[^/]+\/sign\/?$/i.test(req.path)) return signatureJson(req, res, next);
   json(req, res, next);
 });
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));

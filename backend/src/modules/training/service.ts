@@ -1,32 +1,62 @@
+import type { PoolClient } from 'pg';
 import type { AuthUser, Core } from '../../app.js';
 import { clock } from '../../clock.js';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
+import { notify } from '../../lib/notify.js';
 import { isoIst } from '../../lib/time.js';
 import type { Attempt, Completion, ReadinessRange, Session } from './schemas.js';
 
 export type TrainingDeps = Pick<Core, 'db' | 'auth' | 'records'>;
 
+// Both attendance decisions take the same lock and check the current assignment after waiting.
+async function lockStartedLesson(client: PoolClient, actor: AuthUser, lessonId: number) {
+  const { rows: [lesson] } = await client.query(`
+    SELECT l.id, l.kind, l.status, l.learner_id AS "learnerId", a.full_name AS "learnerName", a.user_id AS "learnerUserId",
+           l.enrolment_id AS "enrolmentId", i.id AS "instructorId", u.full_name AS "instructorName",
+           v.id AS "vehicleId", v.label AS "vehicleLabel", v.vehicle_type AS "vehicleType",
+           l.starts_at AS "startsAt", l.ends_at AS "endsAt", l.pickup,
+           l.pickup_address AS "pickupAddress", l.needs_reschedule AS "needsReschedule"
+    FROM lessons l JOIN learners a ON a.id = l.learner_id
+    JOIN instructors i ON i.id = l.instructor_id JOIN users u ON u.id = i.user_id
+    JOIN vehicles v ON v.id = l.vehicle_id
+    WHERE l.id = $1 FOR UPDATE OF l`, [lessonId]);
+  if (!lesson) throw notFound();
+  const assigned = actor.role === 'instructor' && actor.instructorId === lesson.instructorId;
+  if (!assigned && actor.role !== 'owner' && actor.role !== 'office') throw forbidden();
+  if (lesson.status !== 'booked') throw conflict('LESSON_NOT_BOOKED', 'This lesson is no longer booked.');
+  const now = clock.now();
+  if (now < lesson.startsAt) throw conflict('LESSON_NOT_STARTED', 'This lesson has not started yet.');
+  if (lesson.needsReschedule) throw conflict('LESSON_NEEDS_RESCHEDULE', 'Reschedule this lesson before recording attendance.');
+  const { learnerUserId, vehicleType, startsAt, endsAt, ...details } = lesson;
+  return {
+    learnerUserId, vehicleType, now,
+    lesson: { ...details, startsAt: isoIst(startsAt), endsAt: isoIst(endsAt) },
+  };
+}
+
+export async function markNoShow(deps: TrainingDeps, actor: AuthUser, lessonId: number) {
+  return deps.db.withTransaction(async client => {
+    const { learnerUserId, lesson } = await lockStartedLesson(client, actor, lessonId);
+    await client.query(`
+      UPDATE lessons SET status = 'no_show', actual_minutes = 0, pay_rate_paise = 0
+      WHERE id = $1`, [lessonId]);
+    if (learnerUserId) {
+      const start = lesson.startsAt.slice(0, 16).replace('T', ' ');
+      const counted = lesson.enrolmentId ? ' It counts towards your course.' : '';
+      await notify(client, {
+        userId: learnerUserId, kind: 'lesson_no_show', title: 'Missed lesson',
+        body: `You were marked absent for your lesson on ${start} IST.${counted}`,
+        link: '/learner/lessons',
+      });
+    }
+    return { ...lesson, status: 'no_show', actualMinutes: 0 };
+  });
+}
+
 export async function completeLesson(deps: TrainingDeps, actor: AuthUser, lessonId: number, input: Completion) {
   return deps.db.withTransaction(async client => {
-    const { rows: [lesson] } = await client.query(`
-      SELECT l.id, l.kind, l.status, l.learner_id AS "learnerId", a.full_name AS "learnerName",
-             l.enrolment_id AS "enrolmentId", i.id AS "instructorId", u.full_name AS "instructorName",
-             v.id AS "vehicleId", v.label AS "vehicleLabel", v.vehicle_type AS "vehicleType",
-             l.starts_at AS "startsAt", l.ends_at AS "endsAt", l.pickup,
-             l.pickup_address AS "pickupAddress", l.needs_reschedule AS "needsReschedule"
-      FROM lessons l JOIN learners a ON a.id = l.learner_id
-      JOIN instructors i ON i.id = l.instructor_id JOIN users u ON u.id = i.user_id
-      JOIN vehicles v ON v.id = l.vehicle_id
-      WHERE l.id = $1 FOR UPDATE OF l`, [lessonId]);
-    if (!lesson) throw notFound();
-    if (actor.role === 'instructor' && actor.instructorId !== lesson.instructorId) throw forbidden();
-    if (lesson.status !== 'booked') throw conflict('LESSON_NOT_BOOKED', 'This lesson is no longer booked.');
-    const now = clock.now();
-    if (now < lesson.startsAt) throw conflict('LESSON_NOT_STARTED', 'This lesson has not started yet.');
-    if (lesson.needsReschedule) throw conflict('LESSON_NEEDS_RESCHEDULE', 'Move this lesson before completing it.');
-
+    const { vehicleType, now, lesson } = await lockStartedLesson(client, actor, lessonId);
     const { actualMinutes, note, ratings } = input;
-    const { vehicleType, ...details } = lesson;
     if (ratings.length) {
       const inserted = await client.query(`
         INSERT INTO lesson_skill_ratings (lesson_id, skill_id, rating)
@@ -43,7 +73,7 @@ export async function completeLesson(deps: TrainingDeps, actor: AuthUser, lesson
              completed_at = $4, pay_rate_paise = i.hourly_rate_paise
       FROM instructors i WHERE l.id = $1 AND l.instructor_id = i.id`, [lessonId, actualMinutes, note, now]);
     return {
-      ...details, status: 'completed', startsAt: isoIst(lesson.startsAt), endsAt: isoIst(lesson.endsAt),
+      ...lesson, status: 'completed',
       actualMinutes, note, completedAt: isoIst(now),
     };
   });
@@ -81,7 +111,7 @@ export async function recordSession(deps: TrainingDeps, actor: AuthUser, enrolme
 
 export async function linkedLearners(deps: TrainingDeps, actor: AuthUser) {
   const { rows } = await deps.db.pool.query(`
-    SELECT a.id, a.full_name AS "fullName", a.learner_code AS "learnerCode"
+    SELECT a.id, a.full_name AS "fullName", a.learner_code AS "learnerCode", p.pays_for_course AS "paysForCourse"
     FROM learners a JOIN learner_parents p ON p.learner_id = a.id
     WHERE p.parent_user_id = $1 ORDER BY a.full_name, a.id`, [actor.id]);
   return rows;

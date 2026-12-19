@@ -1,3 +1,4 @@
+import '../setup.js';
 import { existsSync } from 'node:fs';
 import { afterEach, expect, it } from 'vitest';
 import { clock } from '../../src/clock.js';
@@ -59,7 +60,8 @@ integration('Licences and driving tests', () => {
     });
     clock.setTestNow(instantFromIst('2026-09-30', 420));
     expect((await learner.status().expect(200)).body.stage).toBe('Eligible for test');
-    const { body: test } = await learner.book('2026-09-30').expect(201);
+    const { body: { test, balancePaise } } = await learner.book('2026-09-30').expect(201);
+    expect(balancePaise).toBe(0);
     expect(test).toMatchObject({ outcome: 'scheduled', attemptNo: 1, vehicleId: null });
     expect((await learner.book('2026-10-01').expect(409)).body.code).toBe('TEST_ALREADY_SCHEDULED');
     await move(test.id, '2027-02-28').expect(200);
@@ -104,7 +106,7 @@ integration('Licences and driving tests', () => {
     ]);
     const attempts = await Promise.all(learners.map(learner => learner.book('2026-09-30')));
     expect(attempts.map(result => result.status).sort()).toEqual([201, 409]);
-    const winner = attempts.find(result => result.status === 201)!.body;
+    const winner = attempts.find(result => result.status === 201)!.body.test;
     expect(winner.vehicleId).toBe(favourite.id);
     const busy = {
       code: 'VEHICLE_UNAVAILABLE',
@@ -134,6 +136,101 @@ integration('Licences and driving tests', () => {
     expect((await reserved()).rows).toEqual([{ vehicle_id: spare.id, start: instantFromIst('2026-10-01', 480) }]);
   });
 
+  it('A13 shows the remaining balance and releases both holds on cancellation without using an attempt', async () => {
+    const { api, pool, office, candidate, move } = await setup(true);
+    const learner = await candidate();
+    await learner.issue().expect(201);
+    const { rows: [car] } = await pool.query(`
+      INSERT INTO vehicles (label, plate, vehicle_type) VALUES ('Car 4', 'DEMO-4', 'car') RETURNING id`);
+    const { rows: [bill] } = await pool.query(`
+      INSERT INTO invoices (learner_id, enrolment_id, issued_on, created_at)
+      VALUES ($1, $2, $3, $4) RETURNING id`, [learner.learnerId, learner.enrolmentId, issueDate, clock.now()]);
+    await pool.query(`
+      INSERT INTO invoice_lines (invoice_id, category, description, amount_paise)
+      VALUES ($1, 'course_fee', 'School fee', 635593), ($1, 'gst', 'GST', 114407)`, [bill.id]);
+    await pool.query(`
+      INSERT INTO payments (invoice_id, amount_paise, method, client_ref, received_at)
+      VALUES ($1, 225000, 'upi', 'first-payment', $2), ($1, 150000, 'card', 'second-payment', $2)`,
+    [bill.id, clock.now()]);
+
+    const { body: { test, balancePaise } } = await learner.book('2026-09-30').expect(201);
+    expect(balancePaise).toBe(375000);
+    expect(test).toMatchObject({ vehicleId: car.id, attemptNo: 1 });
+    expect((await move(test.id, '2026-10-01').expect(200)).body).toMatchObject({
+      test: { id: test.id, vehicleId: car.id, startsAt: atEight('2026-10-01') }, balancePaise,
+    });
+    const cancel = (auth: string) => api().delete('/api/driving-tests/' + test.id).set('Authorization', auth);
+    await cancel(learner.user.auth).expect(403);
+    const holds = () => pool.query('SELECT id FROM reservations WHERE driving_test_id = $1', [test.id]);
+    expect((await holds()).rowCount).toBe(2);
+    await pool.query(`
+      INSERT INTO fines (vehicle_id, offence_at, description, amount_paise, driving_test_id,
+                         learner_id, traced_by, trace_basis, created_at)
+      VALUES ($1, $2, 'First fine', 5000, $3, $4, 'system', 'test', $5),
+             ($1, $2, 'Second fine', 5000, $3, $4, 'staff', 'manual', $5)`,
+    [car.id, atEight('2026-10-01'), test.id, learner.learnerId, clock.now()]);
+    await cancel(office.auth).expect(204);
+    expect((await holds()).rowCount).toBe(0);
+    expect((await learner.status().expect(200)).body.test).toBeNull();
+    const notices = await pool.query("SELECT link FROM notifications WHERE user_id = $1 AND kind = 'test_cancelled'",
+      [learner.user.id]);
+    expect(notices.rows).toEqual([{ link: '/learner/licence' }]);
+    const fines = await pool.query(`
+      SELECT driving_test_id, learner_id, traced_by, trace_basis FROM fines WHERE vehicle_id = $1 ORDER BY id`, [car.id]);
+    expect(fines.rows).toEqual([
+      { driving_test_id: null, learner_id: null, traced_by: 'none', trace_basis: null },
+      { driving_test_id: null, learner_id: learner.learnerId, traced_by: 'staff', trace_basis: 'manual' },
+    ]);
+    const { body: { test: rebooked } } = await learner.book('2026-10-01').expect(201);
+    expect(rebooked).toMatchObject({ vehicleId: car.id, attemptNo: 1 });
+    expect(rebooked.id).not.toBe(test.id);
+  });
+
+  it('A25 refuses a test overlapping the learner’s lesson even when a school car is not needed', async () => {
+    const { api, pool, office, createUser, candidate } = await setup(false);
+    const learner = await candidate();
+    await learner.issue().expect(201);
+    const teacher = await createUser('instructor');
+    await pool.query(`
+      WITH car AS (
+        INSERT INTO vehicles (label, plate, vehicle_type) VALUES ('Car 4', 'DEMO-4', 'car') RETURNING id
+      ), lesson AS (
+        INSERT INTO lessons (learner_id, enrolment_id, kind, instructor_id, vehicle_id, starts_at, ends_at, created_at)
+        SELECT $1, $2, 'course', i.id, car.id, $3, $4, $5 FROM instructors i CROSS JOIN car WHERE i.user_id = $6
+        RETURNING *
+      )
+      INSERT INTO reservations (lesson_id, learner_id, during)
+      SELECT id, learner_id, tstzrange(starts_at, ends_at, '[)') FROM lesson`,
+    [learner.learnerId, learner.enrolmentId, instantFromIst('2026-09-30', 420),
+      instantFromIst('2026-09-30', 465), clock.now(), teacher.id]);
+    const conflict = await api().post('/api/driving-tests').set('Authorization', office.auth)
+      .send({ enrolmentId: learner.enrolmentId, startsAt: '2026-09-30T07:00:00+05:30' }).expect(409);
+    expect(conflict.body.code).toBe('LEARNER_BUSY');
+    expect((await learner.book('2026-09-30').expect(201)).body.test.attemptNo).toBe(1);
+  });
+
+  it('A14 releases only unused reservation time and keeps the recorded test', async () => {
+    const { api, pool, office, candidate } = await setup(true);
+    const learner = await candidate();
+    await learner.issue().expect(201);
+    await pool.query("INSERT INTO vehicles (label, plate, vehicle_type) VALUES ('Car 4', 'DEMO-4', 'car')");
+    const { body: { test } } = await learner.book('2026-09-30').expect(201);
+    const url = '/api/driving-tests/' + test.id;
+    clock.setTestNow(instantFromIst('2026-09-30', 510));
+    await api().post(url + '/outcome').set('Authorization', office.auth).send({ outcome: 'failed' }).expect(200);
+    const reservations = await pool.query(`
+      SELECT lower(during) AS start, upper(during) AS finish FROM reservations WHERE driving_test_id = $1`, [test.id]);
+    const used = { start: instantFromIst('2026-09-30', 480), finish: clock.now() };
+    expect(reservations.rows).toEqual([used, used]);
+    const cancel = await api().delete(url).set('Authorization', office.auth).expect(409);
+    expect(cancel.body.code).toBe('OUTCOME_ALREADY_RECORDED');
+    const { body: { test: next } } = await learner.book('2026-10-01').expect(201);
+    clock.setTestNow(instantFromIst('2026-10-01', 480));
+    await api().post('/api/driving-tests/' + next.id + '/outcome')
+      .set('Authorization', office.auth).send({ outcome: 'passed' }).expect(200);
+    expect((await pool.query('SELECT id FROM reservations WHERE driving_test_id = $1', [next.id])).rowCount).toBe(0);
+  });
+
   it('A14 retains the first failure, notifies for each result and allows one review after passing', async () => {
     const { api, pool, office, candidate, createUser } = await setup(false);
     const learner = await candidate();
@@ -142,14 +239,14 @@ integration('Licences and driving tests', () => {
       .set('Authorization', office.auth).send({ outcome: value });
     const review = (auth = learner.user.auth) => api().post('/api/reviews').set('Authorization', auth)
       .send({ enrolmentId: learner.enrolmentId, rating: 5 });
-    const { body: first } = await learner.book('2026-09-30').expect(201);
+    const { body: { test: first } } = await learner.book('2026-09-30').expect(201);
     expect((await outcome(first.id, 'passed').expect(409)).body.code).toBe('TEST_NOT_STARTED');
     clock.setTestNow(instantFromIst('2026-09-30', 540));
     const { body: failed } = await outcome(first.id, 'failed').expect(200);
     expect(failed.next).toEqual({ earliestRetestOn: '2026-10-01', licenceExpiresOn: '2027-02-28' });
     expect((await learner.status().expect(200)).body.stage).toBe('Failed, needs new test date');
     expect((await review().expect(409)).body.code).toBe('NOT_PASSED');
-    const { body: second } = await learner.book('2026-10-01').expect(201);
+    const { body: { test: second } } = await learner.book('2026-10-01').expect(201);
     clock.setTestNow(instantFromIst('2026-10-01', 540));
     await outcome(second.id, 'passed').expect(200);
     expect((await outcome(second.id, 'failed').expect(409)).body.code).toBe('OUTCOME_ALREADY_RECORDED');
@@ -172,7 +269,7 @@ integration('Licences and driving tests', () => {
     const learner = await candidate();
     await learner.issue().expect(201);
     for (const [date, outcome] of [['2026-09-30', 'failed'], ['2026-10-01', 'passed']]) {
-      const { body: test } = await learner.book(date).expect(201);
+      const { body: { test } } = await learner.book(date).expect(201);
       clock.setTestNow(instantFromIst(date, 540));
       await api().post('/api/driving-tests/' + test.id + '/outcome')
         .set('Authorization', office.auth).send({ outcome }).expect(200);

@@ -1,3 +1,4 @@
+import '../setup.js';
 import { expect, it } from 'vitest';
 import { clock } from '../../src/clock.js';
 import { addDays, istDate } from '../../src/lib/time.js';
@@ -37,6 +38,75 @@ async function enrolLearner() {
 }
 
 integration('Admissions', () => {
+  it('A28 tracks follow-ups without closing open enquiries or duplicating a learner', async () => {
+    const { api, auth, enquiry, pool } = await openEnquiry();
+    const today = istDate(clock.now());
+    expect(enquiry.followUpOn).toBe(addDays(today, 1));
+    const { body: second } = await api().post('/api/enquiries').set('Authorization', auth).send({
+      source: 'walk_in', vehicleType: 'car', wantsTrial: false, hasLearnerLicence: false,
+      learnerId: enquiry.learner.id, followUpOn: addDays(today, -1),
+    }).expect(201);
+    expect((await pool.query('SELECT id FROM learners')).rowCount).toBe(1);
+    const list = async () => (await api().get('/api/enquiries?status=open').set('Authorization', auth)
+      .expect(200)).body.map((row: { id: number }) => row.id);
+    expect(await list()).toEqual([second.id, enquiry.id]);
+
+    const url = '/api/enquiries/' + second.id;
+    const changes = { followUpOn: addDays(today, 3), notes: 'Call back at 5' };
+    const { body } = await api().patch(url).set('Authorization', auth).send(changes).expect(200);
+    expect(body).toMatchObject({ ...changes, status: 'open' });
+    expect(await list()).toEqual([enquiry.id, second.id]);
+    await api().patch(url).set('Authorization', auth).send({}).expect(400);
+    await api().patch(url).set('Authorization', auth).send({ followUpOn: null }).expect(400);
+    const closed = await api().patch(url).set('Authorization', auth).send({ status: 'closed' }).expect(200);
+    expect(closed.body).toMatchObject({ ...changes, status: 'closed' });
+    expect(await list()).toEqual([enquiry.id]);
+  });
+
+  it('A2 requires a birth date, validates it and saves it atomically with enrolment', async () => {
+    const { api, pool, auth, enrolBody } = await openEnquiry();
+    const { body: enquiry } = await api().post('/api/enquiries').set('Authorization', auth).send({
+      source: 'call', vehicleType: 'car', wantsTrial: false, hasLearnerLicence: false,
+      learner: { fullName: 'Demo Learner', phone: '00000 00091' },
+    }).expect(201);
+    const result = await api().get('/api/learners?q=0000000091').set('Authorization', auth).expect(200);
+    expect(result.body.map((row: { id: number }) => row.id)).toEqual([enquiry.learner.id]);
+
+    const submit = (changes: object) => api().post(`/api/enquiries/${enquiry.id}/enrol`)
+      .set('Authorization', auth).send({ ...enrolBody, ...changes });
+    const missing = await submit({}).expect(400);
+    expect(missing.body.details[0].path).toBe('dateOfBirth');
+    await submit({ dateOfBirth: addDays(istDate(clock.now()), 1) }).expect(400);
+    const dateOfBirth = addDays(istDate(clock.now()), -17 * 365);
+    await submit({ dateOfBirth, parent: { ...enrolBody.parent, email: enrolBody.learnerEmail } }).expect(409);
+    const getDate = async () => (await pool.query('SELECT date_of_birth FROM learners WHERE id=$1',
+      [enquiry.learner.id])).rows[0].date_of_birth;
+    expect(await getDate()).toBeNull();
+    await submit({ dateOfBirth }).expect(201);
+    expect(await getDate()).toBe(dateOfBirth);
+  });
+
+  it('exposes linked login IDs only to staff and preserves a paying parent on further enrolment', async () => {
+    const { api, auth, learnerId, learnerAuth, enrolBody } = await enrolLearner();
+    const path = '/api/learners/' + learnerId;
+    const profile = async (token: string) =>
+      (await api().get(path).set('Authorization', token).expect(200)).body;
+    const office = await profile(auth);
+    expect(office.userId).toEqual(expect.any(Number));
+    expect(office.parents).toEqual([{
+      ...enrolBody.parent, userId: expect.any(Number), paysForCourse: false,
+    }]);
+    const self = await profile(learnerAuth);
+    expect(self).not.toHaveProperty('userId');
+    expect(self).not.toHaveProperty('parents');
+    for (const paysForCourse of [true, false]) {
+      await api().post(path + '/enrolments').set('Authorization', auth).send({
+        ...enrolBody, parent: { ...enrolBody.parent, paysForCourse },
+      }).expect(201);
+      expect((await profile(auth)).parents[0].paysForCourse).toBe(true);
+    }
+  });
+
   it('A2 enrols the original learner exactly once under concurrent submissions', async () => {
     const { api, pool, createUser, auth, enrol, enrolBody, enquiry } = await openEnquiry();
     const responses = await Promise.all([enrol(), enrol()]);
@@ -142,7 +212,8 @@ trialIntegration('Admissions with trial booking', () => {
     await pool.query("INSERT INTO vehicles (label, plate, vehicle_type) VALUES ('Car 1', 'DEMO-01', 'car')");
     await pool.query(`INSERT INTO settings (key, value, description) VALUES
       ('opening_time', '"06:00"', 'Open'), ('closing_time', '"20:00"', 'Close'),
-      ('morning_shift', '"06:00–13:00"', 'Morning'), ('evening_shift', '"13:00–20:00"', 'Evening'),
+      ('morning_shift', '{"start":"06:00","end":"13:00"}', 'Morning'),
+      ('evening_shift', '{"start":"13:00","end":"20:00"}', 'Evening'),
       ('slot_step_minutes', '15', 'Slots') ON CONFLICT (key) DO NOTHING`);
     const startsAt = addDays(istDate(clock.now()), 1) + 'T07:00:00+05:30';
     const trial = await api().post(`/api/enquiries/${enquiry.id}/trial`).set('Authorization', auth)

@@ -1,3 +1,4 @@
+import '../setup.js';
 import { afterEach, expect, it } from 'vitest';
 import { clock } from '../../src/clock.js';
 import { instantFromIst } from '../../src/lib/time.js';

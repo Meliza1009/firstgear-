@@ -11,6 +11,7 @@ export const newLine = z.strictObject({
 });
 export const payment = z.strictObject({
   invoiceId: id, amountPaise: z.int().positive().max(2147483647),
+  clientRef: z.string().trim().min(1).max(255),
   method: z.enum(['cash', 'card', 'upi']), reference: z.string().trim().optional(),
 });
 export type NewLine = z.infer<typeof newLine>;
