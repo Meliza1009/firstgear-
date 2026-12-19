@@ -5,6 +5,7 @@ import { hashPassword } from '../lib/password.js';
 import { pool, withTransaction } from './pool.js';
 import { courses, settings, skills } from './seeds/base.js';
 import { seedScenes12 } from './seeds/scenes12.js';
+import { seedScenes35 } from './seeds/scenes35.js';
 
 export interface SeedOptions {
   reset?: boolean;
@@ -122,6 +123,7 @@ export async function seed({ reset = false, demoNow }: SeedOptions = {}): Promis
       );
     }
     await seedScenes12(client, seededAt, passwordHash);
+    await seedScenes35(client, seededAt);
     return true;
   });
 }
