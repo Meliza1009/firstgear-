@@ -9,6 +9,7 @@ import { lookupsRouter } from './modules/lookups/routes.js';
 import { admissionsRouter } from './modules/admissions/routes.js';
 import { trainingRouter } from './modules/training/routes.js';
 import { notificationsRouter } from './modules/notifications/routes.js';
+import { licensingRouter } from './modules/licensing/routes.js';
 
 export type Role = 'office' | 'owner' | 'instructor' | 'learner' | 'parent';
 export interface AuthUser {
@@ -100,6 +101,9 @@ if (auth) {
       app.use('/api', admissionsRouter({ db, auth, records, invoice, password }));
     }
     if (records) app.use('/api', trainingRouter({ db, auth, records }));
+    const reservations = await loadModule<Reservations>('./modules/scheduling/reservations',
+      ['rankTestCars', 'replaceTestReservations']);
+    if (reservations) app.use('/api', licensingRouter({ db, auth, reservations }));
   }
   for (const name of ['scheduling', 'fleet', 'finance', 'reports']) {
     const key = name + 'Router';
