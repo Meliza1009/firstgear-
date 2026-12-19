@@ -86,7 +86,7 @@ npm run migrate --prefix backend
 npm run seed --prefix backend
 ```
 
-The migration runner applies pending files in [database/migrations](database/migrations). The [seed](backend/src/db/seed.ts) runs in a transaction and skips a database that already has users. A fresh seed contains 30 users, 22 learner records, 10 instructors, 18 vehicles, 103 lessons, 30 practice questions and 19 invoices. Some learners are still at the enquiry stage.
+The migration runner applies pending files in [database/migrations](database/migrations). The [seed](backend/src/db/seed.ts) runs in a transaction and skips a database that already has users. A fresh seed contains 30 users, 22 learner records, 10 instructors, 18 vehicles, 105 lessons, 40 practice questions and 19 invoices. Some learners are still at the enquiry stage.
 
 For a repeatable rehearsal, use the following **instead of the normal seed** on an empty database. The clock starts at the requested moment and continues advancing. Restart the API after setting the clock.
 
@@ -123,7 +123,7 @@ npm run build --prefix backend
 npm run build --prefix frontend
 ```
 
-The backend uses Vitest and Supertest. The database reset helper accepts only a local `firstgear_test` database. The integrated run passed **105 tests across 23 files**, with no skips. Browser checks covered 32 signed-in page and role combinations at 360, 1024 and 1440 pixels. Touch signing was tested with browser emulation. Physical-phone testing and hosted cold starts remain unverified.
+The backend uses Vitest and Supertest. The database reset helper accepts only a local `firstgear_test` database. The integrated run passed **106 tests across 23 files**, with no skips. Browser checks covered 32 signed-in page and role combinations at 360, 1024 and 1440 pixels. Touch signing was tested with browser emulation. Physical-phone testing and hosted cold starts remain unverified.
 
 ## Project structure
 

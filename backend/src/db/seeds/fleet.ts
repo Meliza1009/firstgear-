@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg';
+import { addLesson, type School } from './scenes12.js';
 import { addDays, instantFromIst, istDate } from '../../lib/time.js';
 import { traceFine, type Lesson } from '../../modules/fleet/fines.js';
 
@@ -48,18 +49,20 @@ async function seedFines(client: PoolClient, yesterday: string, officeId: number
   }
 }
 
-export async function seedFleet(client: PoolClient, now: Date, officeId: number): Promise<void> {
+export async function seedFleet(client: PoolClient, now: Date, school: School): Promise<void> {
+  const { officeId, students, instructorIds, gapMinutes } = school;
   const today = istDate(now);
   const day = (offset: number) => addDays(today, offset);
   const { rows: vehicles } = await client.query<{ id: number; label: string; vehicle_type: 'car' | 'scooter' }>(
     'SELECT id, label, vehicle_type FROM vehicles ORDER BY id',
   );
   const byLabel = new Map(vehicles.map(v => [v.label, v.id]));
+  const insuranceDays: Record<string, number> = { 'Scooter 3': 7, 'Scooter 6': 6, 'Car 12': 12 };
   for (const [index, vehicle] of vehicles.entries()) {
     const { id, label, vehicle_type: type } = vehicle;
     const number = Number(label.split(' ')[1]);
-    const insurance = day(label === 'Scooter 6' ? 6 : label === 'Car 12' ? 12 : 36 + (index * 47) % 290);
-    const service = day(label === 'Car 2' ? 3 : 15 + (index * 13) % 72);
+    const insurance = day(insuranceDays[label] ?? 36 + (index * 47) % 290);
+    const service = day(label === 'Car 2' || label === 'Car 10' ? 3 : 15 + (index * 13) % 72);
     await client.query('UPDATE vehicles SET insurance_expires_on=$1, next_service_due_on=$2 WHERE id=$3',
       [insurance, service, id]);
     await client.query(`
@@ -92,6 +95,42 @@ export async function seedFleet(client: PoolClient, now: Date, officeId: number)
     `, [id, date, repair.description, repair.costPaise, officeId, end]);
   }
   await seedFines(client, day(-1), officeId, byLabel.get('Car 3')!, now);
+
+  // A completed Car 7 drive gives the fine tracer a past lesson and a later gap.
+  const car7 = byLabel.get('Car 7')!;
+  const fineDate = addDays(today, -3);
+  const fineLesson = await addLesson(client, officeId, instantFromIst(fineDate, 8 * 60), gapMinutes, {
+    learnerId: students[9].learnerId, enrolmentId: students[9].enrolmentId,
+    instructorId: instructorIds[2], vehicleId: car7, date: fineDate,
+    startMinutes: 9 * 60, durationMinutes: 45, completed: true,
+  });
+  await client.query(`
+    INSERT INTO fines (vehicle_id, offence_at, description, amount_paise, lesson_id,
+      instructor_id, learner_id, traced_by, trace_basis, created_by, created_at)
+    VALUES ($1, $2, 'Demo red-light fine during lesson', 100000, $3, $4, $5,
+      'system', 'lesson', $6, $7)
+  `, [car7, instantFromIst(fineDate, 9 * 60 + 15), fineLesson, instructorIds[2],
+    students[9].learnerId, officeId, now]);
+  await client.query(`
+    INSERT INTO fines (vehicle_id, offence_at, description, amount_paise, created_by, created_at)
+    VALUES ($1, $2, 'Demo red-light fine between lessons', 100000, $3, $4)
+  `, [car7, instantFromIst(fineDate, 10 * 60), officeId, now]);
+
+  await client.query(`
+    INSERT INTO vehicle_services (vehicle_id, service_date, description, cost_paise, created_by, created_at)
+    VALUES ($1, $2, 'Demo brake service', 120000, $3, $4),
+           ($5, $2, 'Demo scheduled maintenance', 65000, $3, $4)
+  `, [car7, addDays(today, -2), officeId, now, byLabel.get('Car 10')]);
+  await client.query(`
+    INSERT INTO vehicle_fuel (vehicle_id, fuel_date, cost_paise, note, created_by, created_at)
+    VALUES ($1, $2, 35000, 'Demo fuel', $3, $4),
+           ($5, $2, 18000, 'Demo fuel', $3, $4)
+  `, [car7, addDays(today, -1), officeId, now, byLabel.get('Car 10')]);
+  await client.query(`
+    INSERT INTO vehicle_unavailability (vehicle_id, kind, starts_at, ends_at, note, reported_by, created_at)
+    VALUES ($1, 'breakdown', $2, $3, 'Demo resolved breakdown', $4, $5)
+  `, [byLabel.get('Car 9'), instantFromIst(addDays(today, -4), 8 * 60),
+    instantFromIst(addDays(today, -4), 12 * 60), officeId, now]);
 
   // Match the reminder worker's keys, so startup never duplicates the initial notices.
   await client.query(`

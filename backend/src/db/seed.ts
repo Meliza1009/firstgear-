@@ -135,7 +135,7 @@ export async function seed({ reset = false, demoNow }: SeedOptions = {}): Promis
     await seedTraining(client, school);
     await seedLicences(client, school, seededAt);
     await seedTimetable(client, school, seededAt);
-    await seedFleet(client, seededAt, school.officeId);
+    await seedFleet(client, seededAt, school);
     await seedFinance(client, seededAt, school.officeId);
     return true;
   });

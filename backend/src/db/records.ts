@@ -1,25 +1,46 @@
 import type { Pool, PoolClient } from 'pg';
 import { notFound } from '../lib/errors.js';
 
-type Reader = Pool | PoolClient;
+type Database = Pool | PoolClient;
 
-export async function lessonCounts(db: Reader, enrolmentId: number) {
-  const { rows: [row] } = await db.query<{ entitled: number; counted: number; booked: number }>(`
-    SELECT e.lessons_purchased + e.extra_lessons AS entitled,
-           count(*) FILTER (WHERE l.status IN ('completed', 'no_show', 'cancelled_late')) AS counted,
-           count(*) FILTER (WHERE l.status = 'booked') AS booked
+export interface LessonCounts {
+  entitled: number;
+  counted: number;
+  left: number;
+  bookable: number;
+}
+
+export async function lessonCounts(db: Database, enrolmentId: number): Promise<LessonCounts> {
+  const { rows: [row] } = await db.query<{
+    entitled: number;
+    counted: number;
+    booked: number;
+  }>(`
+    SELECT e.lessons_purchased::bigint + e.extra_lessons AS entitled,
+           count(l.id) FILTER (WHERE l.status IN ('completed', 'no_show', 'cancelled_late')) AS counted,
+           count(l.id) FILTER (WHERE l.status = 'booked') AS booked
     FROM enrolments e LEFT JOIN lessons l ON l.enrolment_id = e.id
-    WHERE e.id = $1 GROUP BY e.id`, [enrolmentId]);
+    WHERE e.id = $1 GROUP BY e.id
+  `, [enrolmentId]);
   if (!row) throw notFound();
-  const { entitled, counted, booked } = row;
-  const left = entitled - counted;
-  return { entitled, counted, left, bookable: left - booked };
+  return {
+    entitled: row.entitled,
+    counted: row.counted,
+    left: row.entitled - row.counted,
+    bookable: row.entitled - row.counted - row.booked,
+  };
+}
+
+export interface HistoryEvent {
+  at: Date;
+  type: string;
+  text: string;
 }
 
 // Use the caller's transaction, including any course or lesson it has just saved.
 // The history exposes document types, never file contents or credentials.
-export async function learnerHistory(db: Reader, learnerId: number) {
-  const { rows } = await db.query<{ at: Date; type: string; text: string }>(`
+export async function learnerHistory(db: Database, learnerId: number): Promise<HistoryEvent[]> {
+  const { rows } = await db.query<HistoryEvent>(`
     SELECT created_at AS at, 'enquiry' AS type,
            initcap(replace(source, '_', ' ')) || ' about ' || vehicle_type || ' lessons' AS text
     FROM enquiries WHERE learner_id = $1

@@ -69,8 +69,8 @@ export async function seedTraining(client: PoolClient, school: School) {
     `, [students[number - 1].enrolmentId, kind, day(-days), officeId, instantFromIst(day(-days), 840)]);
   }
 
-  const { rows: questions } = await client.query<{ id: number; correct_option: number }>(
-    'SELECT id, correct_option FROM quiz_questions ORDER BY id');
+  const { rows: questions } = await client.query<{ id: number; correct_option: number; option_count: number }>(
+    'SELECT id, correct_option, jsonb_array_length(options) AS option_count FROM quiz_questions ORDER BY id');
   // Exercise the threshold, a score below it, improvement, and no attempt yet.
   for (const [i, number] of [1, 2, 3, 4, 5, 6, 7, 8, 14, 15].entries()) {
     const student = students[number - 1];
@@ -80,7 +80,7 @@ export async function seedTraining(client: PoolClient, school: School) {
     for (const [attempt, score] of scores.entries()) {
       const answers = Array.from({ length: 10 }, (_, j) => {
         const question = questions[(i + 7 * j + attempt) % questions.length];
-        return { questionId: question.id, option: (question.correct_option + (j < score ? 0 : 1)) % 3 };
+        return { questionId: question.id, option: (question.correct_option + (j < score ? 0 : 1)) % question.option_count };
       });
       await client.query(`
         INSERT INTO quiz_attempts (learner_id, total, score, answers, submitted_at)

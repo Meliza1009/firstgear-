@@ -178,3 +178,36 @@ it('A23 reconciles day, week and month against the seeded demo on Monday morning
     );
   }
 });
+
+it('seeds one school after 7 am with consistent lesson history, quiz scores and Car 7 bookings', async () => {
+  clock.setTestNow(instantFromIst('2026-12-21', 630));
+  vi.stubEnv('DEMO_PASSWORD', randomUUID());
+  try {
+    expect(await seed()).toBe(true);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+
+  const { rows: [primary] } = await pool.query(`
+    SELECT l.id, e.id AS enrolment FROM learners l JOIN enrolments e ON e.learner_id=l.id
+    WHERE l.email='learner@firstgear.demo'`);
+  expect(await lessonCounts(pool, primary.enrolment)).toEqual({ entitled: 20, counted: 11, left: 9, bookable: 7 });
+  const history = await learnerHistory(pool, primary.id);
+  expect(history.map(event => event.type)).toEqual(expect.arrayContaining(['document', 'practice_test', 'session', 'invoice', 'payment']));
+
+  const { rows: bookings } = await pool.query(`
+    SELECT to_char(l.starts_at AT TIME ZONE 'Asia/Kolkata', 'HH24:MI') AS start
+    FROM lessons l JOIN vehicles v ON v.id=l.vehicle_id
+    WHERE v.label='Car 7' AND l.status='booked'
+      AND (l.starts_at AT TIME ZONE 'Asia/Kolkata')::date='2026-12-22'
+    ORDER BY l.starts_at`);
+  expect(bookings.map(row => row.start)).toEqual(['06:15', '08:15', '10:00', '11:15']);
+
+  const { rows: scores } = await pool.query(`
+    SELECT a.score, count(*) FILTER (WHERE (choice->>'option')::int=q.correct_option) AS graded
+    FROM quiz_attempts a CROSS JOIN LATERAL jsonb_array_elements(a.answers) choice
+    JOIN quiz_questions q ON q.id=(choice->>'questionId')::int
+    GROUP BY a.id`);
+  expect(scores.length).toBeGreaterThan(0);
+  for (const score of scores) expect(score.graded).toBe(score.score);
+});

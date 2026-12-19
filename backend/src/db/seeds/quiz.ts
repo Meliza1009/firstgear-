@@ -2,7 +2,9 @@ import type { PoolClient } from 'pg';
 
 // Original practice examples for the school demo, not official test questions.
 // The quiz API uses zero-based option indices.
-type Question = [prompt: string, options: [string, string, string], correct: 0 | 1 | 2];
+type Question =
+  | [prompt: string, options: [string, string, string], correct: 0 | 1 | 2]
+  | [prompt: string, options: [string, string, string, string], correct: 0 | 1 | 2 | 3];
 
 const roadSigns: Question[] = [
   ['Which shape identifies a STOP sign even if its lettering is hard to read?',
@@ -35,6 +37,24 @@ const roadSigns: Question[] = [
     ['Changing lanes', 'Turning left', 'Making a U-turn'], 2],
   ['A solid transverse line is painted just before a traffic signal. What does it mark?',
     ['The beginning of a cycle lane', 'Where vehicles must stop for a red light', 'The end of a speed limit'], 1],
+  ['What does a ONE WAY sign indicate?',
+    ['Two-way traffic', 'No vehicles', 'Pedestrian path', 'Traffic moves in one direction'], 3],
+  ['What does a NO PARKING sign prohibit?',
+    ['Passing through', 'Parking a vehicle', 'Turning left', 'Walking'], 1],
+  ['What does a NARROW BRIDGE sign warn of?',
+    ['Bridge with limited width', 'Parking on bridge', 'Bridge closed', 'No pedestrians'], 0],
+  ['What does a RIGHT HAND CURVE warning show?',
+    ['Left turn required', 'Roundabout', 'Bend to the right', 'No right turn'], 2],
+  ['What does a LEFT HAND CURVE warning show?',
+    ['No left turn', 'Bend to the left', 'One-way road', 'Parking area'], 1],
+  ['What does a CROSS ROAD warning show?',
+    ['Road closed', 'Road narrows', 'Rail crossing', 'Intersection ahead'], 3],
+  ['What does a ROUNDABOUT warning indicate?',
+    ['Roundabout ahead', 'No turning', 'Fuel station', 'One-way bridge'], 0],
+  ['What does a GUARDED RAILWAY CROSSING warning indicate?',
+    ['Rail crossing with a gate ahead', 'Bus stop', 'Bridge ahead', 'No entry'], 0],
+  ['What does a HOSPITAL information sign point to?',
+    ['Police station', 'Service centre', 'School', 'Hospital'], 3],
 ];
 
 const trafficRules: Question[] = [
@@ -68,6 +88,8 @@ const trafficRules: Question[] = [
     ['Yes, after signalling', 'No, stay on your side of the lines', 'Yes, if the driver ahead waves you past'], 1],
   ['Which action is appropriate before reversing out of a parking space?',
     ['Check all around, including behind the car', 'Watch only the front wheels', 'Rely on the reversing sound alone'], 0],
+  ['What do broken lane lines mark?',
+    ['Footpaths', 'Rail tracks', 'Traffic lanes', 'Parking fees'], 2],
 ];
 
 export async function seedQuiz(client: PoolClient): Promise<void> {

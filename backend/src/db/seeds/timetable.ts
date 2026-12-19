@@ -17,7 +17,6 @@ export async function seedTimetable(client: PoolClient, school: School, now: Dat
 
   const lesson12 = await book(1, 1, 1, today, 585);
   await book(1, 1, 1, tomorrow, 600);
-  await book(8, 2, 8, today, 495);
   await book(14, 3, 2, today, 540);
   await book(15, 9, 1, today, 900);
   await book(6, 10, 5, today, 1020);
@@ -29,6 +28,9 @@ export async function seedTimetable(client: PoolClient, school: School, now: Dat
   // This first pickup finishes at 07:00. The 15-minute travel hold leaves
   // exactly one free instructor for the 07:00 booking race.
   await book(5, 7, 7, bookingDate, 375);
+  // Keep the follow-on Car 7 lessons on the same day as the 06:15 pick-up.
+  await book(8, 5, 7, bookingDate, 495);
+  await book(9, 5, 7, bookingDate, 600);
   // Six simultaneous lessons during a short inspection of the remaining fleet.
   // Car 12 is already at the garage. Losing Car 7 flags one lesson for a call.
   for (const [student, instructor, car] of [[9, 1, 3], [2, 2, 2], [3, 3, 7], [4, 4, 4], [8, 5, 5], [6, 7, 1]]) {

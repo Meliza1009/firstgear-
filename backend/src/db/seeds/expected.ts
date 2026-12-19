@@ -29,8 +29,8 @@ export const expected = {
     outstandingPaise: 2_505_000,
     firstTryPassRate: { passed: 1, attempts: 3 },
     enquiryConversion: { enrolled: 13, enquiries: 18 },
-    totalFuelPaise: 3_800_000, totalServicePaise: 1_263_000, breakdowns: 3,
-    // 37 completed car lessons (including the trial) and one scooter lesson.
-    instructorMinutes: 1695, instructorPayPaise: 847_500,
+    totalFuelPaise: 3_853_000, totalServicePaise: 1_448_000, breakdowns: 4,
+    // 38 completed car lessons (including the trial) and one scooter lesson.
+    instructorMinutes: 1740, instructorPayPaise: 870_000,
   },
 };
