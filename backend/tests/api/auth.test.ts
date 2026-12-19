@@ -8,14 +8,14 @@ afterAll(closeDatabase);
 it('signs in and rechecks the active account and its current role on each request', async () => {
   const { id, email, password } = await createUser('office');
   const login = await api().post('/api/auth/login').send({ email: email.toUpperCase(), password }).expect(200);
-  const auth = { Authorization: `Bearer ${login.body.token}` };
+  const auth = `Bearer ${login.body.token}`;
   const user = { id, role: 'office', fullName: 'Test office' };
   expect(login.body.user).toEqual(user);
-  await api().get('/api/auth/me').set(auth).expect(200, user);
+  await api().get('/api/auth/me').set('Authorization', auth).expect(200, user);
   await pool.query("UPDATE users SET role='parent' WHERE id=$1", [id]);
-  await api().get('/api/vehicles').set(auth).expect(403);
+  await api().get('/api/vehicles').set('Authorization', auth).expect(403);
   await pool.query('UPDATE users SET is_active=false WHERE id=$1', [id]);
-  await api().get('/api/auth/me').set(auth).expect(401);
+  await api().get('/api/auth/me').set('Authorization', auth).expect(401);
   await api().post('/api/auth/login').send({ email, password }).expect(401);
 });
 
@@ -35,10 +35,10 @@ it('links signed-in learners and instructors to their profiles', async () => {
   const { rows: [student] } = await pool.query(
     "INSERT INTO learners(user_id,full_name,phone) VALUES ($1,'Test learner','0000000000') RETURNING id", [learner.id]);
   const { rows: [teacher] } = await pool.query(
-    'INSERT INTO instructors(user_id,hourly_rate_paise) VALUES ($1,30000) RETURNING id', [instructor.id]);
+    'SELECT id FROM instructors WHERE user_id=$1', [instructor.id]);
   for (const [login, profile] of [[learner, { learnerId: student.id }], [instructor, { instructorId: teacher.id }]] as const) {
     const { body } = await api().post('/api/auth/login').send({ email: login.email, password: login.password }).expect(200);
     expect(body.user).toMatchObject(profile);
-    await api().get('/api/auth/me').set(login.auth).expect(200, body.user);
+    await api().get('/api/auth/me').set('Authorization', login.auth).expect(200, body.user);
   }
 });

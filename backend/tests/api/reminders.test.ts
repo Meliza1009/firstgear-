@@ -32,7 +32,7 @@ it('A22 sends once per event, removes stale unread reminders and follows the new
     `licence:${licence.id}`, `paper:${paper.id}:2027-01-04`, `service:${car.id}:2026-12-21`,
   ]);
   expect(await reminders(learner.userId)).toEqual([`lesson:${lesson.id}:${original}`, `licence:${licence.id}`]);
-  await api().post(`/api/lessons/${lesson.id}/move`).set(learner.auth).send({ startsAt: moved }).expect(200);
+  await api().post(`/api/lessons/${lesson.id}/move`).set('Authorization', learner.auth).send({ startsAt: moved }).expect(200);
   expect(await reminders(learner.userId)).toEqual([`licence:${licence.id}`]);
   await runReminders();
   expect(await reminders(learner.userId)).toEqual([`licence:${licence.id}`]);
@@ -42,6 +42,6 @@ it('A22 sends once per event, removes stale unread reminders and follows the new
   await runReminders();
   expect(await reminders(learner.userId)).toEqual([`lesson:${lesson.id}:${moved}`, `licence:${licence.id}`]);
   expect((await pool.query("SELECT FROM notifications WHERE email_status <> 'not_sent'")).rowCount).toBe(0);
-  await api().post(`/api/lessons/${lesson.id}/cancel`).set(learner.auth).expect(200);
+  await api().post(`/api/lessons/${lesson.id}/cancel`).set('Authorization', learner.auth).expect(200);
   expect(await reminders(learner.userId)).toEqual([`licence:${licence.id}`]);
 });

@@ -4,7 +4,7 @@ import { pool } from '../src/db/pool.js';
 import { signToken } from '../src/lib/jwt.js';
 import { hashPassword, temporaryPassword } from '../src/lib/password.js';
 
-type Auth = { Authorization: string };
+type Auth = string;
 interface Person {
   id: number;
   userId: number;
@@ -62,7 +62,7 @@ export async function operationsFixture({
        VALUES ($1, $2, $3, $4, $5) RETURNING id`,
       [`Test ${role} ${i}`, `${role}${i}@firstgear.demo`, hash, role, now],
     );
-    return { userId, auth: { Authorization: `Bearer ${signToken(userId, role)}` } };
+    return { userId, auth: `Bearer ${signToken(userId, role)}` };
   }
 
   const teachers: Person[] = [];
@@ -95,5 +95,5 @@ export async function operationsFixture({
 }
 
 export function bookLesson(auth: Auth, enrolmentId: number, startsAt: string, confirmExtra?: boolean) {
-  return api().post('/api/lessons').set(auth).send({ enrolmentId, startsAt, confirmExtra });
+  return api().post('/api/lessons').set('Authorization', auth).send({ enrolmentId, startsAt, confirmExtra });
 }
