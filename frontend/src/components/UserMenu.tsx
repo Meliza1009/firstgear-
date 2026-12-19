@@ -5,31 +5,29 @@ import { ROLE_LABEL } from '../navigation'
 import { Menu } from './ui'
 
 /** The signed-in person, with sign out. The name is hidden on narrow screens; the initials stay. */
-export function UserMenu({ showName = true }: { showName?: boolean }) {
+export function UserMenu() {
   const { user, signOut } = useAuth()
   if (!user) return null
   return (
     <Menu
       label={`Account: ${user.fullName}`}
-      triggerClassName="flex h-10 items-center gap-2 rounded-lg pr-1.5 pl-1 text-left transition-colors duration-150 hover:bg-gray-900/5"
+      triggerClassName="flex min-h-11 items-center gap-2.5 rounded-xl px-1 py-1 text-left transition-colors duration-200 hover:bg-gray-100 sm:pr-2"
       trigger={
         <>
-          <span className="grid size-8 place-items-center rounded-lg bg-brand-100 font-display text-[15px] font-semibold text-brand-800" aria-hidden>
+          <span className="grid size-9 place-items-center rounded-full bg-brand-100 text-sm font-bold text-brand-800" aria-hidden>
             {initials(user.fullName)}
           </span>
-          {showName && (
-            <span className="hidden leading-tight xl:block">
-              <span className="block text-sm font-medium text-gray-900">{user.fullName}</span>
-              <span className="block text-[13px] text-gray-600">{ROLE_LABEL[user.role]}</span>
-            </span>
-          )}
-          <CaretDown className="size-4 text-gray-500" aria-hidden />
+          <span className="hidden leading-tight sm:block">
+            <span className="block max-w-48 truncate text-[15px] font-semibold text-gray-950">{user.fullName}</span>
+            <span className="block text-[13px] text-gray-600">{ROLE_LABEL[user.role]}</span>
+          </span>
+          <CaretDown className="hidden size-4 text-gray-500 sm:block" aria-hidden />
         </>
       }
       header={
         <>
-          <p className="text-[15px] font-medium text-gray-900">{user.fullName}</p>
-          <p className="text-sm text-gray-600">
+          <p className="text-[15px] font-semibold wrap-anywhere text-gray-900">{user.fullName}</p>
+          <p className="text-sm wrap-anywhere text-gray-600">
             {ROLE_LABEL[user.role]}, {user.email}
           </p>
         </>

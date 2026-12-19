@@ -1,111 +1,109 @@
-import { List, SignOut } from '@phosphor-icons/react'
-import { useEffect, useState } from 'react'
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
+import { CalendarBlank, List, MapPin } from '@phosphor-icons/react'
+import { Suspense, useState } from 'react'
+import { Link, NavLink, Outlet } from 'react-router-dom'
 import { useAuth } from '../auth/context'
+import road from '../assets/ghats.webp'
 import { Logo } from '../components/Logo'
 import { SampleBadge } from '../components/SampleBadge'
-import { Button, Sheet } from '../components/ui'
+import { Button, PageSpinner, Sheet } from '../components/ui'
 import { UserMenu } from '../components/UserMenu'
-import { initials } from '../lib/format'
-import { HOME, ROLE_LABEL, staffNav } from '../navigation'
+import { formatLongDate, puneDate } from '../lib/format'
+import { HOME, staffNav } from '../navigation'
 
-/** Office and owner, on a laptop: navigation across the top so the timetable gets the full width. */
-export function StaffLayout() {
-  const { user, signOut } = useAuth()
-  const [menuOpen, setMenuOpen] = useState(false)
-  const { pathname } = useLocation()
-  const items = user ? staffNav(user.role) : []
-
-  useEffect(() => setMenuOpen(false), [pathname])
-
+function StaffNav({ sections, onSelect }: { sections: ReturnType<typeof staffNav>; onSelect?: () => void }) {
   return (
-    <div className="min-h-dvh">
-      <a href="#main" className="sr-only rounded-lg bg-white px-4 py-2 font-medium shadow-pop focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50">
-        Skip to content
-      </a>
-      <header className="sticky top-0 z-30 border-b border-gray-200 bg-white/90 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-[90rem] items-center gap-4 px-4 lg:px-6">
-          <Link to={user ? HOME[user.role] : '/'} className="shrink-0 rounded-lg">
-            <Logo />
-          </Link>
-
-          <nav className="ml-3 hidden h-full items-stretch lg:flex" aria-label="Main">
-            {items.map(({ to, label, end }) => (
+    <nav aria-label="Main" className="space-y-7">
+      {sections.map(({ label: section, items }) => (
+        <div key={section}>
+          <p className="mb-2.5 px-3.5 font-sign text-[0.8125rem] font-semibold tracking-[0.11em] text-gray-500 uppercase">{section}</p>
+          <div className="space-y-1">
+            {items.map(({ to, label, icon: IconFor, end }) => (
               <NavLink
                 key={to}
                 to={to}
                 end={end}
+                onClick={onSelect}
                 className={({ isActive }) =>
-                  `relative flex items-center px-3 text-[15px] font-medium transition-colors duration-150 ${isActive ? 'text-gray-950' : 'text-gray-600 hover:text-gray-950'}`
+                  `flex min-h-11 items-center gap-3 rounded-[0.625rem] px-3.5 py-2.5 text-[1rem] font-medium transition-colors duration-200 ${isActive ? 'bg-brand-600 text-white shadow-sm' : 'text-gray-700 hover:bg-brand-50 hover:text-brand-800'}`
                 }
               >
                 {({ isActive }) => (
                   <>
+                    <IconFor className="size-[1.375rem] shrink-0" weight={isActive ? 'fill' : 'regular'} aria-hidden />
                     {label}
-                    <span className={`absolute inset-x-3 -bottom-px h-[3px] rounded-t-full bg-brand-600 transition-opacity duration-150 ${isActive ? 'opacity-100' : 'opacity-0'}`} aria-hidden />
                   </>
                 )}
               </NavLink>
             ))}
-          </nav>
-
-          <div className="ml-auto flex items-center gap-2">
-            <SampleBadge />
-            <div className="hidden lg:block">
-              <UserMenu />
-            </div>
-            <Button variant="secondary" size="sm" className="lg:hidden" onClick={() => setMenuOpen(true)}>
-              <List className="size-4" aria-hidden />
-              Menu
-            </Button>
           </div>
         </div>
-      </header>
+      ))}
+    </nav>
+  )
+}
 
-      <Sheet
-        open={menuOpen}
-        title="Menu"
-        side="left"
-        width="md"
-        onClose={() => setMenuOpen(false)}
-        footer={
-          user && (
-            <div className="flex w-full items-center gap-3">
-              <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-brand-100 font-display text-base font-semibold text-brand-800" aria-hidden>
-                {initials(user.fullName)}
-              </span>
-              <span className="min-w-0 flex-1 leading-tight">
-                <span className="block truncate text-[15px] font-medium text-gray-950">{user.fullName}</span>
-                <span className="block text-sm text-gray-600">{ROLE_LABEL[user.role]}</span>
-              </span>
-              <Button variant="secondary" size="sm" onClick={signOut}>
-                <SignOut className="size-4" aria-hidden />
-                Sign out
+export function StaffLayout() {
+  const { user } = useAuth()
+  const [menuOpen, setMenuOpen] = useState(false)
+  if (!user) return null
+  const sections = staffNav(user.role)
+  const today = puneDate()
+
+  return (
+    <div className="min-h-dvh lg:grid lg:grid-cols-[14.5rem_minmax(0,1fr)]">
+      <a href="#main" className="sr-only rounded-lg bg-white px-4 py-2 font-medium shadow-pop focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50">
+        Skip to content
+      </a>
+
+      <aside className="sticky top-0 hidden h-dvh flex-col overflow-y-auto border-r border-gray-200 bg-white px-4 lg:flex">
+        <Link to={HOME[user.role]} className="flex h-19 shrink-0 items-center self-start rounded-lg px-3">
+          <Logo />
+        </Link>
+        <div className="my-6">
+          <StaffNav sections={sections} />
+        </div>
+        <div className="mt-auto mb-4 hidden shrink-0 overflow-hidden rounded-xl bg-brand-50 [@media(min-height:720px)]:block">
+          <div className="flex items-center gap-1.5 px-3.5 pt-3 text-sm font-semibold text-brand-950">
+            <MapPin className="size-4 text-brand-600" weight="fill" aria-hidden />
+            Pune, India
+          </div>
+          <img src={road} alt="" className="h-37 w-full mask-t-from-65% object-cover object-bottom" />
+        </div>
+      </aside>
+
+      <div className="min-w-0">
+        <header className="sticky top-0 z-30 border-b border-gray-200 bg-white/95 pt-[env(safe-area-inset-top)] backdrop-blur-md">
+          <div className="mx-auto flex h-17 max-w-[90rem] items-center justify-between gap-2 px-4 sm:px-6 lg:h-19 xl:px-10">
+            <time dateTime={today} className="hidden items-center gap-2.5 font-medium text-gray-700 lg:flex">
+              <CalendarBlank className="size-[1.375rem] text-brand-600" weight="duotone" aria-hidden />
+              {formatLongDate(today)}
+            </time>
+            <div className="flex items-center gap-1.5 sm:gap-3 lg:hidden">
+              <Button variant="ghost" className="-ml-3 max-sm:px-2" aria-label="Menu" onClick={() => setMenuOpen(true)}>
+                <List className="size-6" aria-hidden />
+                <span className="sr-only sm:not-sr-only">Menu</span>
               </Button>
+              <Link to={HOME[user.role]} className="flex rounded-lg">
+                <Logo />
+              </Link>
             </div>
-          )
-        }
-      >
-        <nav className="-mx-2 space-y-1" aria-label="Main">
-          {items.map(({ to, label, icon: IconFor, end }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={end}
-              className={({ isActive }) =>
-                `flex h-12 items-center gap-3 rounded-lg px-3 text-base font-medium transition-colors duration-150 ${isActive ? 'bg-brand-50 text-brand-800' : 'text-gray-700 hover:bg-gray-100'}`
-              }
-            >
-              <IconFor className="size-5 shrink-0" aria-hidden />
-              {label}
-            </NavLink>
-          ))}
-        </nav>
-      </Sheet>
+            <div className="flex items-center gap-1.5 sm:gap-4">
+              <SampleBadge />
+              <UserMenu />
+            </div>
+          </div>
+        </header>
 
-      <main id="main" className="mx-auto w-full max-w-[90rem] px-4 pt-6 pb-16 lg:px-6 lg:pt-8">
-        <Outlet />
-      </main>
+        <Sheet open={menuOpen} title="Menu" side="left" width="md" onClose={() => setMenuOpen(false)}>
+          <StaffNav sections={sections} onSelect={() => setMenuOpen(false)} />
+        </Sheet>
+
+        <main id="main" className="mx-auto w-full max-w-[90rem] px-4 pt-6 pb-16 sm:px-6 lg:pt-8 xl:px-10">
+          <Suspense fallback={<PageSpinner />}>
+            <Outlet />
+          </Suspense>
+        </main>
+      </div>
     </div>
   )
 }

@@ -45,12 +45,20 @@ const OFFICE_NAV: NavItem[] = [
   { to: '/office/enquiries', label: 'Enquiries', icon: ChatsCircle },
   { to: '/office/learners', label: 'Learners', icon: UsersThree },
   { to: '/office/instructors', label: 'Instructors', icon: ChalkboardTeacher },
+]
+
+const OPERATIONS_NAV: NavItem[] = [
   { to: '/office/licences', label: 'Licences', icon: IdentificationCard },
   { to: '/office/fleet', label: 'Fleet', icon: Car },
   { to: '/office/billing', label: 'Bills', icon: Receipt },
 ]
 
-export const staffNav = (role: Role): NavItem[] => (role === 'owner' ? [{ to: '/owner', label: 'Dashboard', icon: ChartLineUp, end: true }, ...OFFICE_NAV] : OFFICE_NAV)
+const DASHBOARD: NavItem = { to: '/owner', label: 'Dashboard', icon: ChartLineUp, end: true }
+
+export const staffNav = (role: Role) => [
+  { label: 'School', items: role === 'owner' ? [DASHBOARD, ...OFFICE_NAV] : OFFICE_NAV },
+  { label: 'Operations', items: OPERATIONS_NAV },
+]
 
 export const INSTRUCTOR_TABS: NavItem[] = [
   { to: '/instructor', label: 'My day', icon: CalendarBlank, end: true },

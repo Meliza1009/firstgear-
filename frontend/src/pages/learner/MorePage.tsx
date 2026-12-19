@@ -13,16 +13,16 @@ export default function MorePage() {
   return (
     <>
       <PageHeader title="More" />
-      <ul className="animate-rise divide-y divide-gray-100 overflow-hidden rounded-xl bg-white shadow-surface ring-1 ring-gray-200/80">
+      <ul className="animate-rise divide-y divide-gray-100 overflow-hidden rounded-2xl bg-white shadow-surface ring-1 ring-gray-200/80">
         {LINKS.map(({ to, label, text, icon: IconFor }) => (
           <li key={to}>
-            <Link to={to} className="flex min-h-[4.5rem] items-center gap-3.5 px-4 py-3 transition-colors duration-150 hover:bg-gray-50">
-              <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-brand-50 text-brand-700 ring-1 ring-brand-100">
-                <IconFor className="size-[22px]" aria-hidden />
+            <Link to={to} className="flex min-h-22 items-center gap-3.5 px-4 py-4 sm:px-6 transition-colors duration-150 hover:bg-gray-50">
+              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-700">
+                <IconFor className="size-[22px]" weight="duotone" aria-hidden />
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block text-base font-medium text-gray-950">{label}</span>
-                <span className="block text-sm text-gray-600">{text}</span>
+                <span className="block text-[17px] font-semibold text-gray-950">{label}</span>
+                <span className="mt-0.5 block text-sm text-gray-600">{text}</span>
               </span>
               <CaretRight className="size-5 shrink-0 text-gray-400" aria-hidden />
             </Link>

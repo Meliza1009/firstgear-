@@ -9,10 +9,10 @@ export function SampleBadge() {
   return (
     <span
       role="status"
-      title="The server is not connected for everything on this screen yet, so some of what you see is sample data."
-      className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-amber-50 px-2.5 text-[13px] font-medium whitespace-nowrap text-amber-900 ring-1 ring-amber-200 ring-inset"
+      title="This session includes sample data."
+      className="inline-flex items-center gap-1.5 rounded-md bg-orange-50 px-2 py-1.5 text-[13px] font-semibold whitespace-nowrap text-orange-900"
     >
-      <Flask className="size-4 shrink-0" weight="duotone" aria-hidden />
+      <Flask className="size-4 shrink-0 max-[350px]:hidden" weight="duotone" aria-hidden />
       <span className="sm:hidden">Sample</span>
       <span className="hidden sm:inline">Sample data</span>
     </span>
