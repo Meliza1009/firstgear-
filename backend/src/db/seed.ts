@@ -4,6 +4,7 @@ import { clock } from '../clock.js';
 import { hashPassword } from '../lib/password.js';
 import { pool, withTransaction } from './pool.js';
 import { courses, settings, skills } from './seeds/base.js';
+import { seedScenes12 } from './seeds/scenes12.js';
 
 export interface SeedOptions {
   reset?: boolean;
@@ -120,6 +121,7 @@ export async function seed({ reset = false, demoNow }: SeedOptions = {}): Promis
         [skill.vehicleType, skill.name, skill.sortOrder],
       );
     }
+    await seedScenes12(client, seededAt, passwordHash);
     return true;
   });
 }
@@ -145,7 +147,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   }
   if (!process.exitCode) {
     seed(options)
-      .then((created) => console.info(created ? 'Demo base data seeded.' : 'Seed skipped: users already exist.'))
+      .then((created) => console.info(created ? 'Demo data seeded.' : 'Seed skipped: users already exist.'))
       .catch((error: unknown) => {
         console.error('Seed failed:', error instanceof Error ? error.message : 'Unknown error');
         process.exitCode = 1;
