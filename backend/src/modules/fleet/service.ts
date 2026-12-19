@@ -154,10 +154,10 @@ export async function recordFine(input: Fine, userId: number) {
     const basis = trace.lessonId ? 'lesson' : trace.drivingTestId ? 'test' : null;
     const { rows: [saved] } = await client.query(
       `INSERT INTO fines(vehicle_id,offence_at,description,amount_paise,lesson_id,driving_test_id,
-                         instructor_id,learner_id,traced_by,created_by,created_at)
-       SELECT id,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11 FROM vehicles WHERE id=$1 RETURNING id`,
+                         instructor_id,learner_id,traced_by,created_by,created_at,trace_basis)
+       SELECT id,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12 FROM vehicles WHERE id=$1 RETURNING id`,
       [...params, input.description, input.amountPaise, trace.lessonId, trace.drivingTestId,
-        trace.instructorId, trace.learnerId, basis ? 'system' : 'none', userId, clock.now()],
+        trace.instructorId, trace.learnerId, basis ? 'system' : 'none', userId, clock.now(), basis],
     );
     if (!saved) throw notFound();
     const [fine] = await listFines(undefined, saved.id, client);
@@ -170,7 +170,7 @@ export async function assignFine(id: number, data: Assignment) {
     try {
       const result = await client.query(
         `UPDATE fines SET instructor_id=COALESCE($2,instructor_id),learner_id=COALESCE($3,learner_id),
-             traced_by='staff' WHERE id=$1`,
+             traced_by='staff',trace_basis='manual' WHERE id=$1`,
         [id, data.instructorId, data.learnerId],
       );
       if (!result.rowCount) throw notFound();

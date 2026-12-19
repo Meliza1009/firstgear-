@@ -2,12 +2,12 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { PoolClient } from 'pg';
 import type { z } from 'zod';
 import { clock } from '../../clock.js';
-import { lessonCounts } from '../../db/counts.js';
+import type { Core } from '../../app.js';
 import { pool, withTransaction } from '../../db/pool.js';
-import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
+import { HttpError, badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { addDays, instantFromIst, istDate } from '../../lib/time.js';
 import type { AuthUser } from '../../middleware/auth.js';
-import { createExtraLessonInvoice } from '../finance/invoice.js';
+import { invoiceWriters } from '../finance/writers.js';
 import { freeSlots, isLateCancellation, slotError, type VehicleType } from './availability.js';
 import { getLesson } from './calendar.js';
 import { clearLessonReminders, lessonNotice } from './notices.js';
@@ -103,11 +103,15 @@ async function lockRequest(client: PoolClient, actor: AuthUser, request: Request
 
 async function billExtra(client: PoolClient, actor: AuthUser, input: z.infer<typeof booking>,
   course: Enrolment, pricePaise: number, now: Date) {
-  const counts = await lessonCounts(client, input.enrolmentId);
+  const { loadModule } = await import('../../app.js');
+  const records = await loadModule<Core['records']>('./db/records', ['lessonCounts']);
+  if (!records) throw new HttpError(501, 'NOT_IMPLEMENTED', 'Lesson counts are unavailable.');
+  const counts = await records.lessonCounts(client, input.enrolmentId);
   if (counts.bookable > 0) return false;
   if (!input.confirmExtra) throw conflict('EXTRA_LESSON_NEEDS_CONFIRMATION',
     'Confirm the extra lesson price before booking.', { pricePaise });
   await client.query('UPDATE enrolments SET extra_lessons=extra_lessons+1 WHERE id=$1', [input.enrolmentId]);
+  const { createExtraLessonInvoice } = await invoiceWriters();
   await createExtraLessonInvoice(client, {
     learnerId: course.learnerId, enrolmentId: input.enrolmentId, courseId: course.courseId,
     pricePaise, createdBy: actor.id, issuedOn: istDate(now),

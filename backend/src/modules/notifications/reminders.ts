@@ -4,8 +4,7 @@ import { config } from '../../config.js';
 import { pool, withTransaction } from '../../db/pool.js';
 import { sendReminderEmail, type ReminderEmail } from '../../lib/mailer.js';
 import { notify } from '../../lib/notify.js';
-import { addDays, instantFromIst, istDate } from '../../lib/time.js';
-import { puneTimestamp } from '../scheduling/resources.js';
+import { addDays, instantFromIst, isoIst, istDate } from '../../lib/time.js';
 
 async function lessonReminders(client: PoolClient, today: string) {
   // Share the lesson lock with moves and cancellations so their reminder
@@ -20,14 +19,22 @@ async function lessonReminders(client: PoolClient, today: string) {
   );
   const mail: { id: number; message: ReminderEmail }[] = [];
   for (const lesson of rows) {
-    const start = puneTimestamp(lesson.starts_at);
+    const start = isoIst(lesson.starts_at);
     const title = 'Driving lesson tomorrow';
     const body = `Your lesson is on ${start.slice(0, 10)} at ${start.slice(11, 16)} IST.`;
-    const id = await notify(client, {
-      userId: lesson.user_id, kind: 'lesson_reminder', title, body,
-      dedupeKey: `lesson:${lesson.id}:${start}`,
-    });
-    if (config.smtp.host && id) mail.push({ id, message: { to: lesson.email, subject: title, text: body } });
+    const userId = lesson.user_id;
+    const dedupeKey = `lesson:${lesson.id}:${start}`;
+    // notify returns void. Under the lesson lock, only queue mail for a
+    // newly inserted notice. Use its exact ID in case the lesson moves again.
+    const lookup = () => client.query<{ id: number }>(
+      'SELECT id FROM notifications WHERE user_id=$1 AND dedupe_key=$2', [userId, dedupeKey],
+    );
+    if (config.smtp.host && (await lookup()).rowCount) continue;
+    await notify(client, { userId, kind: 'lesson_reminder', title, body, dedupeKey });
+    if (config.smtp.host) {
+      const { rows: [notice] } = await lookup();
+      if (notice) mail.push({ id: notice.id, message: { to: lesson.email, subject: title, text: body } });
+    }
   }
   return mail;
 }

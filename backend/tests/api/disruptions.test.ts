@@ -13,7 +13,7 @@ it('A15 accepts only one concurrent breakdown and replaces the car in chronologi
   const later = await bookLesson(a.auth, a.enrolmentId, at('07:45')).expect(201);
   const earlier = await bookLesson(b.auth, b.enrolmentId, at('07:00')).expect(201);
   const reports = await Promise.all(instructors.map(i =>
-    api().post(`/api/vehicles/${cars[0].id}/breakdowns`).set(i.auth).send({ note: 'Flat tyre' })));
+    api().post(`/api/vehicles/${cars[0].id}/breakdowns`).set('Authorization', i.auth).send({ note: 'Flat tyre' })));
   expect(reports.map(r => r.status).sort()).toEqual([201, 409]);
   expect(reports.find(r => r.status === 409)?.body.code).toBe('ALREADY_UNAVAILABLE');
   expect(reports.find(r => r.status === 201)?.body).toMatchObject({
@@ -40,21 +40,21 @@ it('A16 keeps flagged lessons uncounted, permits free cancellation and restores 
   const { cars: [car], learners: [learner], office } = await operationsFixture({ cars: 1 });
   const first = await bookLesson(learner.auth, learner.enrolmentId, at('07:00')).expect(201);
   const second = await bookLesson(learner.auth, learner.enrolmentId, at('08:00')).expect(201);
-  const report = await api().post(`/api/vehicles/${car.id}/breakdowns`).set(office.auth).expect(201);
+  const report = await api().post(`/api/vehicles/${car.id}/breakdowns`).set('Authorization', office.auth).expect(201);
   expect(report.body.moved).toEqual([]);
   expect(report.body.needsReschedule).toMatchObject([first, second].map(r =>
     ({ lessonId: r.body.id, reason: 'No free car at that time' })));
-  const queue = () => api().get('/api/reschedule-queue').set(office.auth).expect(200);
+  const queue = () => api().get('/api/reschedule-queue').set('Authorization', office.auth).expect(200);
   expect((await queue()).body.lessons).toMatchObject([first, second].map(r =>
     ({ id: r.body.id, status: 'booked', needsReschedule: true, learnerPhone: expect.any(String) })));
   const notices = await pool.query("SELECT DISTINCT user_id FROM notifications WHERE kind='reschedule'");
   expect(notices.rows.map((r: {user_id: number}) => r.user_id).sort()).toEqual([office.id, learner.userId].sort());
 
-  await api().post(`/api/lessons/${first.body.id}/cancel`).set(learner.auth)
+  await api().post(`/api/lessons/${first.body.id}/cancel`).set('Authorization', learner.auth)
     .expect(200, { status: 'cancelled', counted: false });
-  await api().post(`/api/vehicles/${car.id}/restore`).set(office.auth).expect(200);
+  await api().post(`/api/vehicles/${car.id}/restore`).set('Authorization', office.auth).expect(200);
   expect((await queue()).body.lessons).toEqual([]);
-  await api().post(`/api/vehicles/${car.id}/restore`).set(office.auth).expect(409);
+  await api().post(`/api/vehicles/${car.id}/restore`).set('Authorization', office.auth).expect(409);
   const lessons = await pool.query('SELECT status,needs_reschedule FROM lessons ORDER BY id');
   expect(lessons.rows).toEqual([
     { status: 'cancelled', needs_reschedule: false }, { status: 'booked', needs_reschedule: false },
@@ -67,18 +67,18 @@ it('A17 preserves a woman instructor requirement and keeps flags until both reso
   await pool.query('UPDATE instructors SET is_woman=true WHERE id=$1', [instructors[2].id]);
   await pool.query('UPDATE enrolments SET wants_woman_instructor=true WHERE id=$1', [learner.enrolmentId]);
   const { body: lesson } = await bookLesson(learner.auth, learner.enrolmentId, at('08:00')).expect(201);
-  const absent = (id: number) => api().post(`/api/instructors/${id}/absences`).set(office.auth)
+  const absent = (id: number) => api().post(`/api/instructors/${id}/absences`).set('Authorization', office.auth)
     .send({ startsAt: at('07:00'), endsAt: at('09:00') }).expect(201);
   const { body: moved } = await absent(lesson.instructorId);
   expect(moved.moved).toMatchObject([{ lessonId: lesson.id, to: 'Test instructor 3' }]);
   const { body: blocked } = await absent(instructors[2].id);
   expect(blocked.needsReschedule).toMatchObject([{ lessonId: lesson.id }]);
-  await api().post(`/api/vehicles/${car.id}/breakdowns`).set(office.auth).expect(201);
-  await api().post(`/api/vehicles/${car.id}/restore`).set(office.auth).expect(200);
-  const read = async () => (await api().get('/api/lessons').set(learner.auth).expect(200)).body[0];
+  await api().post(`/api/vehicles/${car.id}/breakdowns`).set('Authorization', office.auth).expect(201);
+  await api().post(`/api/vehicles/${car.id}/restore`).set('Authorization', office.auth).expect(200);
+  const read = async () => (await api().get('/api/lessons').set('Authorization', learner.auth).expect(200)).body[0];
   expect(await read()).toMatchObject({ needsReschedule: true, instructorId: instructors[2].id });
   await api().delete(`/api/instructors/${instructors[2].id}/absences/${blocked.absence.id}`)
-    .set(office.auth).expect(204);
+    .set('Authorization', office.auth).expect(204);
   expect(await read()).toMatchObject({ needsReschedule: false, instructorId: instructors[2].id });
 });
 
@@ -99,7 +99,7 @@ it('uses the most practised free test car and flags the test when the remaining 
     [learner.id, learner.enrolmentId, original.id, at('10:00'), at('12:00')]);
   await pool.query(`INSERT INTO reservations(driving_test_id,vehicle_id,during)
     SELECT id,vehicle_id,tstzrange(starts_at,ends_at,'[)') FROM driving_tests`);
-  const garage = (id: number) => api().post(`/api/vehicles/${id}/garage`).set(office.auth)
+  const garage = (id: number) => api().post(`/api/vehicles/${id}/garage`).set('Authorization', office.auth)
     .send({ startsAt: at('11:00'), endsAt: at('12:00') }).expect(201);
   expect((await garage(original.id)).body.moved).toMatchObject([
     { drivingTestId: test.id, from: original.label, to: preferred.label },
@@ -107,10 +107,10 @@ it('uses the most practised free test car and flags the test when the remaining 
   const carForTest = await pool.query('SELECT vehicle_id FROM reservations WHERE driving_test_id=$1', [test.id]);
   expect(carForTest.rows).toEqual([{ vehicle_id: preferred.id }]);
   await garage(spare.id);
-  const result = await api().post(`/api/vehicles/${preferred.id}/breakdowns`).set(office.auth).expect(201);
+  const result = await api().post(`/api/vehicles/${preferred.id}/breakdowns`).set('Authorization', office.auth).expect(201);
   expect(result.body.needsReschedule).toMatchObject([{ drivingTestId: test.id }]);
-  const queue = async () => (await api().get('/api/reschedule-queue').set(office.auth).expect(200)).body.tests;
+  const queue = async () => (await api().get('/api/reschedule-queue').set('Authorization', office.auth).expect(200)).body.tests;
   expect(await queue()).toMatchObject([{ id: test.id, needsReschedule: true }]);
-  await api().post(`/api/vehicles/${preferred.id}/restore`).set(office.auth).expect(200);
+  await api().post(`/api/vehicles/${preferred.id}/restore`).set('Authorization', office.auth).expect(200);
   expect(await queue()).toEqual([]);
 });

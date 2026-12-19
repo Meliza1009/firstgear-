@@ -4,7 +4,7 @@ import { pool, withTransaction } from '../../db/pool.js';
 import { conflict, forbidden, notFound } from '../../lib/errors.js';
 import type { AuthUser } from '../../middleware/auth.js';
 import { puneTimestamp } from '../scheduling/resources.js';
-import { addLicenceServiceLine } from './invoice.js';
+import { invoiceWriters } from './writers.js';
 import type { NewLine, Payment } from './schemas.js';
 
 interface Totals {
@@ -90,6 +90,7 @@ export async function addLine(invoiceId: number, line: NewLine) {
   return withTransaction(async (client: PoolClient) => {
     await lockInvoice(client, invoiceId, true);
     if (line.category === 'licence_service') {
+      const { addLicenceServiceLine } = await invoiceWriters();
       return addLicenceServiceLine(client, { invoiceId, description: line.description, amountPaise: line.amountPaise });
     }
     const { rows: [saved] } = await client.query<Line>(
@@ -110,8 +111,8 @@ export async function recordPayment(actor: AuthUser, input: Payment) {
       throw conflict('EXCEEDS_BALANCE', 'The payment exceeds the outstanding balance.', { balancePaise: bill.balancePaise });
     }
     const { rows: [payment] } = await client.query<Receipt>(
-      `INSERT INTO payments(invoice_id,amount_paise,method,reference,received_at,recorded_by)
-       VALUES ($1,$2,$3,$4,$5,$6) RETURNING ${receiptFields}`,
+      `INSERT INTO payments(invoice_id,amount_paise,method,reference,received_at,recorded_by,client_ref)
+       VALUES ($1,$2,$3,$4,$5,$6,gen_random_uuid()::text) RETURNING ${receiptFields}`,
       [input.invoiceId, input.amountPaise, input.method, input.reference ?? '', clock.now(), actor.id],
     );
     return { payment: receipt(payment), balancePaise: bill.balancePaise - input.amountPaise };
