@@ -128,6 +128,32 @@ it('A9 reduces lessons left on completion and charges one confirmed extra lesson
   expect(bills.rows).toEqual([{ learner_id: learner.id, total: 45000, categories: ['extra_lesson', 'gst'] }]);
 });
 
+it('uses custom text and object shifts for both availability and booking', async () => {
+  const { office, instructors: [morning, evening], learners: [learner] } = await operationsFixture();
+  await pool.query('UPDATE instructors SET works_morning = (id = $1), works_evening = (id = $2)',
+    [morning.id, evening.id]);
+  await pool.query(
+    `UPDATE settings SET value = CASE key
+       WHEN 'morning_shift' THEN $1::jsonb ELSE $2::jsonb END
+     WHERE key IN ('morning_shift', 'evening_shift')`,
+    [JSON.stringify('07:00–12:00'), JSON.stringify({ start: '14:00', end: '19:00' })],
+  );
+
+  const { body } = await api().get('/api/availability').set('Authorization', office.auth)
+    .query({ date: '2026-12-21', vehicleType: 'car' }).expect(200);
+  expect(body.slots[0]).toBe(at('07:00'));
+  expect(body.slots.at(-1)).toBe(at('18:15'));
+  expect(body.slots).toContain(at('11:15'));
+  expect(body.slots).not.toContain(at('11:30'));
+  expect(body.slots).not.toContain(at('13:45'));
+  expect(body.slots).toContain(at('14:00'));
+
+  const book = (time: string) => bookLesson(learner.auth, learner.enrolmentId, at(time));
+  expect((await book('11:15').expect(201)).body.instructorId).toBe(morning.id);
+  expect((await book('12:00').expect(409)).body.code).toBe('SLOT_UNAVAILABLE');
+  expect((await book('14:00').expect(201)).body.instructorId).toBe(evening.id);
+});
+
 it('keeps the existing learner on trial booking and scopes lists and availability', async () => {
   const { learners: [a, b], instructors, office } = await operationsFixture();
   const { rows: [enquiry] } = await pool.query(
