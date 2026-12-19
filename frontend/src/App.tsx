@@ -9,6 +9,8 @@ import MorePage from './pages/learner/MorePage'
 import LoginPage from './pages/LoginPage'
 import NotFoundPage from './pages/NotFoundPage'
 import EnquiriesPage from './pages/office/EnquiriesPage'
+import { FleetDetailPage } from './pages/office/FleetDetailPage'
+import { FleetPage } from './pages/office/FleetPage'
 import { Planned } from './pages/Planned'
 
 function Home() {
@@ -32,7 +34,8 @@ export default function App() {
           <Route path="/office/learners/:id" element={<Planned code="O3" title="Learner" step="FE-13" summary="Profile, history, documents, courses with lessons left, progress, licence and bills for one learner." />} />
           <Route path="/office/instructors" element={<Planned code="O5" title="Instructors" step="FE-9" summary="Shifts, sick days and leave. Marking someone absent moves their lessons, or flags the ones that need a new time." />} />
           <Route path="/office/licences" element={<Planned code="O6" title="Licences" step="FE-10" summary="Where every learner stands, from documents to test result. Book tests in the car the learner practised in." />} />
-          <Route path="/office/fleet" element={<Planned code="O7" title="Fleet" step="BE2-13" summary="Papers, services, fuel and breakdowns for every car and scooter, and fines traced to whoever was driving." />} />
+          <Route path="/office/fleet" element={<FleetPage />} />
+          <Route path="/office/fleet/:id" element={<FleetDetailPage />} />
           <Route path="/office/billing" element={<Planned code="O8" title="Bills" step="FE-14" summary="Bills with the school fee, GST and government fees shown apart. Record cash, card and UPI payments, and see who still owes." />} />
           <Route path="/office/billing/:invoiceId" element={<Planned code="O8" title="Bill" step="FE-14" summary="One bill with its lines, payments and balance, ready to print." />} />
         </Route>
