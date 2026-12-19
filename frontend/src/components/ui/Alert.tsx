@@ -4,8 +4,8 @@ import type { ReactNode } from 'react'
 export type Tone = 'neutral' | 'info' | 'success' | 'warning' | 'danger'
 
 const TONE: Record<Exclude<Tone, 'neutral'>, { box: string; icon: Icon; iconColor: string }> = {
-  info: { box: 'bg-white text-gray-800 ring-gray-200', icon: Info, iconColor: 'text-gray-500' },
-  success: { box: 'bg-brand-50 text-brand-900 ring-brand-200', icon: CheckCircle, iconColor: 'text-brand-600' },
+  info: { box: 'bg-brand-50 text-brand-950 ring-brand-200', icon: Info, iconColor: 'text-brand-600' },
+  success: { box: 'bg-emerald-50 text-emerald-950 ring-emerald-200', icon: CheckCircle, iconColor: 'text-emerald-700' },
   warning: { box: 'bg-amber-50 text-amber-950 ring-amber-200', icon: Warning, iconColor: 'text-amber-600' },
   danger: { box: 'bg-red-50 text-red-950 ring-red-200', icon: WarningCircle, iconColor: 'text-red-600' },
 }

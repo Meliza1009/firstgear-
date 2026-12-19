@@ -29,7 +29,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             {item.tone === 'error' ? (
               <WarningCircle className="mt-0.5 size-5 shrink-0 text-red-300" weight="fill" aria-hidden />
             ) : (
-              <CheckCircle className="mt-0.5 size-5 shrink-0 text-brand-300" weight="fill" aria-hidden />
+              <CheckCircle className="mt-0.5 size-5 shrink-0 text-emerald-300" weight="fill" aria-hidden />
             )}
             <span>{item.message}</span>
           </div>

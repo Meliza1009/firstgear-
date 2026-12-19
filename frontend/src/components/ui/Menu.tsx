@@ -75,7 +75,7 @@ export function Menu({ trigger, triggerClassName, items, header, label }: MenuPr
         {trigger}
       </button>
       {open && (
-        <div id={menuId} role="menu" onKeyDown={onMenuKeyDown} className="absolute top-full right-0 z-40 mt-1.5 min-w-52 origin-top-right animate-pop-in rounded-xl bg-white p-1.5 shadow-pop ring-1 ring-gray-200">
+        <div id={menuId} role="menu" onKeyDown={onMenuKeyDown} className="absolute top-full right-0 z-40 mt-2 w-60 max-w-[calc(100vw-2.5rem)] origin-top-right animate-pop-in rounded-xl bg-white p-1.5 shadow-pop ring-1 ring-gray-200">
           {header && <div className="border-b border-gray-100 px-2.5 pt-1.5 pb-2.5 mb-1">{header}</div>}
           {items.map(({ label: text, icon: IconFor, onSelect, tone }, index) => (
             <button
@@ -90,7 +90,7 @@ export function Menu({ trigger, triggerClassName, items, header, label }: MenuPr
                 setOpen(false)
                 onSelect()
               }}
-              className={`flex h-10 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[15px] transition-colors duration-100 focus:outline-none ${tone === 'danger' ? 'text-red-700 hover:bg-red-50 focus:bg-red-50' : 'text-gray-800 hover:bg-gray-100 focus:bg-gray-100'}`}
+              className={`flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[15px] font-medium transition-colors duration-100 focus:outline-none ${tone === 'danger' ? 'text-red-700 hover:bg-red-50 focus:bg-red-50' : 'text-gray-800 hover:bg-brand-50 focus:bg-brand-50 focus:text-brand-800'}`}
             >
               {IconFor && <IconFor className="size-[18px] shrink-0" aria-hidden />}
               {text}
