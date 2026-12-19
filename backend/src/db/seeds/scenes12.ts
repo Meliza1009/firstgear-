@@ -24,7 +24,7 @@ interface LessonFixture {
   completed?: boolean;
 }
 
-async function addLesson(client: PoolClient, officeId: number, createdAt: Date,
+export async function addLesson(client: PoolClient, officeId: number, createdAt: Date,
   gapMinutes: number, fixture: LessonFixture): Promise<number> {
   const startsAt = instantFromIst(fixture.date, fixture.startMinutes);
   const endsAt = instantFromIst(fixture.date, fixture.startMinutes + fixture.durationMinutes);
