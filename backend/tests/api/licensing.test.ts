@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { afterEach, expect, it } from 'vitest';
 import { clock } from '../../src/clock.js';
 import { instantFromIst } from '../../src/lib/time.js';
@@ -163,5 +164,21 @@ integration('Licences and driving tests', () => {
     await review((await createUser('learner')).auth).expect(403);
     await review().expect(201);
     expect((await review().expect(409)).body.code).toBe('ALREADY_REVIEWED');
+  });
+
+  const reports = existsSync(new URL('../../src/modules/reports/routes.ts', import.meta.url));
+  it.skipIf(!reports)('A14 counts only the failed first attempt in the weekly owner report', async () => {
+    const { api, office, candidate, createUser } = await setup(false);
+    const learner = await candidate();
+    await learner.issue().expect(201);
+    for (const [date, outcome] of [['2026-09-30', 'failed'], ['2026-10-01', 'passed']]) {
+      const { body: test } = await learner.book(date).expect(201);
+      clock.setTestNow(instantFromIst(date, 540));
+      await api().post('/api/driving-tests/' + test.id + '/outcome')
+        .set('Authorization', office.auth).send({ outcome }).expect(200);
+    }
+    const owner = await createUser('owner');
+    const report = await api().get('/api/reports/owner?period=week').set('Authorization', owner.auth).expect(200);
+    expect(report.body.firstTryPassRate).toEqual({ passed: 0, attempts: 1, rate: 0 });
   });
 });
