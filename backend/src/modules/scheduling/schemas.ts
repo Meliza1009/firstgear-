@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { text } from '../../lib/validation.js';
 
 const id = z.int().positive().max(2147483647);
 const queryId = z.string().regex(/^[1-9]\d*$/).transform(Number).pipe(id);
@@ -17,13 +18,13 @@ export const booking = z.strictObject({
 });
 export const trial = z.strictObject({
   startsAt: instant, womanInstructor: z.boolean().optional(), pickup: z.boolean().optional(),
-  pickupAddress: z.string().trim().optional(),
+  pickupAddress: text.optional(),
 });
 export const move = z.strictObject({ startsAt: instant });
 export const listQuery = z.strictObject({
   from: date.optional(), to: date.optional(), learnerId: queryId.optional(), instructorId: queryId.optional(),
 }).refine(v => !v.from || !v.to || v.from <= v.to, { path: ['to'], message: 'Choose a date on or after the start.' });
 export const calendarQuery = z.strictObject({ date });
-export const absence = z.strictObject({ startsAt: instant, endsAt: instant, reason: z.string().trim().optional() })
+export const absence = z.strictObject({ startsAt: instant, endsAt: instant, reason: text.optional() })
   .refine(v => v.startsAt < v.endsAt, { path: ['endsAt'], message: 'Choose a later end time.' });
 export const absenceIds = z.object({ id: queryId, absenceId: queryId });

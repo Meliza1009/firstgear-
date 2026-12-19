@@ -10,14 +10,14 @@ async function lessonReminders(client: PoolClient, today: string) {
   // Share the lesson lock with moves and cancellations so their reminder
   // cleanup cannot finish before a stale reminder is inserted.
   const { rows } = await client.query(
-    `SELECT l.id, l.starts_at, u.id AS user_id, u.email
+    `SELECT l.id, l.starts_at, u.id AS user_id
        FROM lessons l JOIN learners s ON s.id=l.learner_id JOIN users u ON u.id=s.user_id
       WHERE l.status='booked' AND NOT l.needs_reschedule AND u.is_active
         AND l.starts_at >= $1 AND l.starts_at < $2
       ORDER BY l.id FOR UPDATE OF l`,
     [instantFromIst(addDays(today, 1), 0), instantFromIst(addDays(today, 2), 0)],
   );
-  const mail: { id: number; message: ReminderEmail }[] = [];
+  const mail: { id: number; lessonId: number; startsAt: Date }[] = [];
   for (const lesson of rows) {
     const start = isoIst(lesson.starts_at);
     const title = 'Driving lesson tomorrow';
@@ -33,7 +33,7 @@ async function lessonReminders(client: PoolClient, today: string) {
     await notify(client, { userId, kind: 'lesson_reminder', title, body, dedupeKey });
     if (config.smtp.host) {
       const { rows: [notice] } = await lookup();
-      if (notice) mail.push({ id: notice.id, message: { to: lesson.email, subject: title, text: body } });
+      if (notice) mail.push({ id: notice.id, lessonId: lesson.id, startsAt: lesson.starts_at });
     }
   }
   return mail;
@@ -93,10 +93,18 @@ export async function runReminders(now = clock.now()) {
     await dueReminders(client, today);
     return pending;
   });
-  for (const { id, message } of mail) {
-    // A move during an earlier email may already have removed this notice.
-    const current = await pool.query('SELECT FROM notifications WHERE id=$1', [id]);
-    if (!current.rowCount) continue;
+  for (const { id, lessonId, startsAt } of mail) {
+    // Read notices survive a move or cancellation. Recheck the booking and
+    // recipient after commit, just before each queued email is sent.
+    const { rows: [message] } = await pool.query<ReminderEmail>(
+      `SELECT u.email AS "to", n.title AS subject, n.body AS text
+         FROM notifications n JOIN users u ON u.id=n.user_id AND u.is_active
+         JOIN learners s ON s.user_id=u.id JOIN lessons l ON l.learner_id=s.id
+        WHERE n.id=$1 AND l.id=$2 AND l.starts_at=$3
+          AND l.status='booked' AND NOT l.needs_reschedule`,
+      [id, lessonId, startsAt],
+    );
+    if (!message) continue;
     const status = await sendReminderEmail(message);
     await pool.query('UPDATE notifications SET email_status=$2 WHERE id=$1', [id, status]);
   }

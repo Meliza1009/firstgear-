@@ -85,6 +85,23 @@ it('A26 allows back-to-back ordinary lessons and respects the configured pick-up
   await book(a, '09:00', false).expect(201);
 });
 
+it('blocks travel across midnight when an earlier reservation ends at the day boundary', async () => {
+  const { learners: [a, b], office } = await operationsFixture({ instructors: 1, cars: 1 });
+  await pool.query(`UPDATE settings SET value='"00:00"' WHERE key='opening_time'`);
+  await pool.query("UPDATE enrolments SET pickup_address='South gate'");
+  const day = '2026-12-22';
+  await api().post(`/api/learners/${a.id}/licences`).set('Authorization', office.auth)
+    .send({ vehicleType: 'car', issuedOn: '2026-11-01' }).expect(201);
+  await api().post('/api/driving-tests').set('Authorization', office.auth)
+    .send({ enrolmentId: a.enrolmentId, startsAt: at('22:00') }).expect(201);
+  const preview = async (pickup: boolean) => (await api().get('/api/availability').set('Authorization', b.auth)
+    .query({ enrolmentId: b.enrolmentId, date: day, pickup }).expect(200)).body.slots;
+  expect((await preview(false))[0]).toBe(day + 'T00:00:00+05:30');
+  expect((await preview(true))[0]).toBe(day + 'T00:15:00+05:30');
+  await api().post('/api/lessons').set('Authorization', b.auth)
+    .send({ enrolmentId: b.enrolmentId, pickup: true, startsAt: day + 'T00:15:00+05:30' }).expect(201);
+});
+
 it('keeps pick-up travel time when selecting a substitute instructor', async () => {
   const { learners: [a, b], office } = await operationsFixture();
   await pool.query("UPDATE enrolments SET pickup_address='South gate' WHERE id=$1", [a.enrolmentId]);

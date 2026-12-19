@@ -55,8 +55,9 @@ async function openEnquiry(id: number, client?: PoolClient) {
 
 async function starts(day: string, req: Requirements, movingId?: number) {
   const { hours, pickupGap } = await schedulingRules(pool);
-  const data = await slotData(pool, day, hours, req.learnerId, movingId);
-  return freeSlots(instantFromIst(day, 0), req.minutes, req.vehicleType, req.womanInstructor, data, clock.now(), req.pickup ? pickupGap : 0);
+  const gap = req.pickup ? pickupGap : 0;
+  const data = await slotData(pool, day, hours, req.learnerId, movingId, gap);
+  return freeSlots(instantFromIst(day, 0), req.minutes, req.vehicleType, req.womanInstructor, data, clock.now(), gap);
 }
 
 export async function availability(actor: AuthUser, input: z.infer<typeof availabilityQuery>) {
@@ -163,7 +164,9 @@ async function saveLesson(client: PoolClient, actor: AuthUser, request: Request,
   if (request.kind === 'move') {
     await client.query(`UPDATE lessons SET instructor_id=$2,vehicle_id=$3,starts_at=$4,ends_at=$5,
       needs_reschedule=false WHERE id=$1`, [request.id, pair.instructorId, pair.vehicleId, pair.startsAt, pair.endsAt]);
-    await clearLessonReminders(client, request.id);
+    if (assignment.originalStart?.getTime() !== pair.startsAt.getTime()) {
+      await clearLessonReminders(client, request.id);
+    }
     return request.id;
   }
   const enrolmentId = request.kind === 'course' ? request.input.enrolmentId : null;

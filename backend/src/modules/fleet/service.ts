@@ -74,7 +74,7 @@ function period<T extends { startsAt: Date; endsAt: Date | null }>(row: T) {
   return { ...row, startsAt: puneTimestamp(row.startsAt), endsAt: row.endsAt && puneTimestamp(row.endsAt) };
 }
 
-// An instructor's alert key identifies the affected booking. Re-read its live
+// A breakdown alert key identifies the affected booking. Re-read its live
 // assignment rather than retaining a second timetable or parsing notice text.
 async function movedDuringBreakdown(vehicleId: number) {
   const { rows } = await pool.query(
@@ -226,9 +226,12 @@ export async function recordFine(input: Fine, userId: number) {
           AND (l.starts_at AT TIME ZONE 'Asia/Kolkata')::date=($2::timestamptz AT TIME ZONE 'Asia/Kolkata')::date
         ORDER BY l.id FOR SHARE OF l`, params,
     );
+    // An early outcome releases the car even though the planned end stays on the test.
     const tests = await client.query<TestDrive>(
-      `SELECT id AS "drivingTestId",learner_id AS "learnerId",starts_at AS "startsAt",ends_at AS "endsAt"
-         FROM driving_tests WHERE vehicle_id=$1 AND starts_at <= $2 AND $2 < ends_at FOR SHARE`, params,
+      `SELECT id AS "drivingTestId",learner_id AS "learnerId",starts_at AS "startsAt",
+              least(ends_at, outcome_recorded_at) AS "endsAt"
+         FROM driving_tests WHERE vehicle_id=$1 AND starts_at <= $2
+          AND $2 < least(ends_at, outcome_recorded_at) FOR SHARE`, params,
     );
     const trace = traceFine(input.offenceAt, lessons.rows, tests.rows);
     const basis = trace.basis ?? null;

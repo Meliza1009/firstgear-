@@ -63,7 +63,7 @@ async function vehicleBlock(actor: AuthUser, vehicleId: number, kind: 'breakdown
     }
     return entry;
   });
-  return { unavailability: timestamps(block), ...await recover('vehicle', vehicleId, block, actor.role === 'instructor') };
+  return { unavailability: timestamps(block), ...await recover('vehicle', vehicleId, block, kind === 'breakdown') };
 }
 
 export function reportBreakdown(actor: AuthUser, vehicleId: number, input: { note?: string }) {
@@ -206,7 +206,7 @@ async function recoverOne(client: PoolClient, event: Event, resource: Resource, 
     if (userId) await notify(client, { userId, kind: 'reassigned', title: 'Booking updated', body });
   }
   if (alertOffice) {
-    // The desk needs the same contacts as the instructor who reported the breakdown.
+    // The fleet page uses this key to recover moved contacts after a reload.
     await notifyOffice(client, 'vehicle_moved', `${b.learnerName} · ${b.learnerPhone}`, body,
       `/office/fleet/${resourceId}`, `breakdown:${blockId}:${event.test ? 'test' : 'lesson'}:${event.id}`);
   }

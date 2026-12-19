@@ -8,6 +8,18 @@ afterAll(closeDatabase);
 
 const at = (time: string) => `2026-12-21T${time}:00+05:30`;
 
+it('rejects null characters in disruption notes before blocking any resource', async () => {
+  const { office, cars: [car], instructors: [teacher] } = await operationsFixture();
+  const report = await api().post(`/api/vehicles/${car.id}/breakdowns`).set('Authorization', office.auth)
+    .send({ note: 'Flat\0tyre' }).expect(400);
+  expect(report.body.details).toMatchObject([{ path: 'note' }]);
+  const absence = await api().post(`/api/instructors/${teacher.id}/absences`).set('Authorization', office.auth)
+    .send({ startsAt: at('07:00'), endsAt: at('09:00'), reason: 'Sick\0leave' }).expect(400);
+  expect(absence.body.details).toMatchObject([{ path: 'reason' }]);
+  const calendar = await api().get('/api/calendar?date=2026-12-21').set('Authorization', office.auth).expect(200);
+  expect(calendar.body).toMatchObject({ unavailability: [], absences: [] });
+});
+
 it('A15 accepts only one concurrent breakdown and replaces the car in chronological order', async () => {
   const { cars, learners: [a, b], instructors, office } = await operationsFixture();
   const later = await bookLesson(a.auth, a.enrolmentId, at('07:45')).expect(201);
@@ -43,6 +55,18 @@ it('A15 accepts only one concurrent breakdown and replaces the car in chronologi
   })));
   await api().post(`${path}/restore`).set('Authorization', office.auth).expect(200);
   expect((await api().get(path).set('Authorization', office.auth).expect(200)).body.moved).toEqual([]);
+});
+
+it('A15 keeps moved contacts on the vehicle page when the office reports the breakdown', async () => {
+  const { office, learners: [learner] } = await operationsFixture();
+  const { body: lesson } = await bookLesson(learner.auth, learner.enrolmentId, at('08:00')).expect(201);
+  const path = `/api/vehicles/${lesson.vehicleId}`;
+  const { body } = await api().post(`${path}/breakdowns`).set('Authorization', office.auth).expect(201);
+  expect(body.moved).toMatchObject([{ lessonId: lesson.id, learnerPhone: expect.any(String) }]);
+  const contacts = async () => (await api().get(path).set('Authorization', office.auth).expect(200)).body.moved;
+  expect(await contacts()).toEqual(body.moved);
+  await api().post(`${path}/restore`).set('Authorization', office.auth).expect(200);
+  expect(await contacts()).toEqual([]);
 });
 
 it('A16 keeps flagged lessons uncounted, permits free cancellation and restores future slots', async () => {

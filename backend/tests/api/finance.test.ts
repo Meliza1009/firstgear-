@@ -56,6 +56,24 @@ it('A19 shows separate school, sample GST and government amounts in the API and 
   expect(text).toMatch(/SGST 9% .*?800\.85/);
 });
 
+it('rejects null characters in payment and invoice inputs without changing the balance', async () => {
+  const { learners: [learner], office } = await operationsFixture();
+  const { id } = await invoice(learner);
+  const post = (path: string) => api().post(path).set('Authorization', office.auth);
+  const payment = { invoiceId: id, method: 'upi', amountPaise: 100, clientRef: randomUUID() };
+  for (const field of ['reference', 'clientRef']) {
+    const { body } = await post('/api/payments').send({ ...payment, [field]: 'desk\0note' }).expect(400);
+    expect(body).toMatchObject({ code: 'VALIDATION_ERROR', details: [{ path: field }] });
+  }
+  const path = `/api/invoices/${id}`;
+  const result = await post(`${path}/lines`).send({
+    category: 'government_fee', description: 'RTO\0fee', amountPaise: 100,
+  }).expect(400);
+  expect(result.body.details).toMatchObject([{ path: 'description' }]);
+  const bill = await api().get(path).set('Authorization', office.auth).expect(200);
+  expect(bill.body.totals).toMatchObject({ balancePaise: 1050000, paidPaise: 0 });
+});
+
 it('A20 collects two ₹5,250 instalments, retains the methods and rejects an overpayment', async () => {
   const { learners: [learner], office } = await operationsFixture();
   const bill = await invoice(learner);

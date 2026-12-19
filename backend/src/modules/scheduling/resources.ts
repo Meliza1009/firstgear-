@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg';
 import { addDays, clockToMinutes, instantFromIst, istDate, istMinutes } from '../../lib/time.js';
 import {
-  defaultHours, type Period, type Hours, type Instructor, type SlotData, type Vehicle, type VehicleType,
+  defaultHours, resourceHold, type Period, type Hours, type Instructor, type SlotData, type Vehicle, type VehicleType,
 } from './availability.js';
 
 type Reader = Pick<PoolClient, 'query'>;
@@ -68,9 +68,11 @@ export async function lockLearnerIfFree(client: PoolClient, learnerId: number, p
 }
 
 export async function slotData(client: Reader, day: string, hours: Hours,
-  learnerId?: number, lessonId?: number): Promise<SlotData> {
+  learnerId?: number, lessonId?: number, gapMinutes = 0): Promise<SlotData> {
   const from = instantFromIst(day, 0);
   const to = instantFromIst(addDays(day, 1), 0);
+  // Pick-up travel can overlap a hold that falls entirely on an adjacent Pune day.
+  const window = resourceHold({ startsAt: from, endsAt: to }, gapMinutes);
   const learnerBlocks = learnerId
     ? (await client.query<Period>(commitments, [learnerId, from, to, lessonId, null])).rows : [];
   const { rows: teachers } = await client.query<Omit<Instructor, 'blocks'>>(
@@ -89,7 +91,7 @@ export async function slotData(client: Reader, day: string, hours: Hours,
        WHERE starts_at < $2 AND ends_at > $1
      UNION ALL SELECT NULL,vehicle_id,starts_at,ends_at,false FROM vehicle_unavailability
        WHERE starts_at < $2 AND (ends_at IS NULL OR ends_at > $1)`,
-    [from, to, lessonId],
+    [window.startsAt, window.endsAt, lessonId],
   );
   for (const row of rows) {
     const resource = row.vehicle_id ? vehicles.get(row.vehicle_id) : instructors.get(row.instructor_id);

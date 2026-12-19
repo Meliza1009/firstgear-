@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, expect, it } from 'vitest';
 import { api, closeDatabase, resetDatabase } from '../helpers.js';
 import { bookLesson, operationsFixture } from '../operations.js';
+import { clock } from '../../src/clock.js';
 import { pool } from '../../src/db/pool.js';
 
 beforeEach(resetDatabase);
@@ -64,6 +65,24 @@ it('A18 traces the booked interval and the instructor between lessons, with staf
   expect(assigned.body).toMatchObject({ tracedBy: 'staff', traceBasis: 'manual', instructorId: teacher.id, learnerId: null });
   const fines = await api().get('/api/fines').set('Authorization', office.auth).expect(200);
   expect(fines.body).toEqual([assigned.body, match.fine]);
+});
+
+it('A18 stops tracing a test at the instant its vehicle is released early', async () => {
+  const { office, learners: [learner], cars: [car] } = await operationsFixture({ cars: 1 });
+  const at = (time: string) => `2026-12-21T${time}:00+05:30`;
+  const post = (path: string) => api().post('/api/' + path).set('Authorization', office.auth);
+  await post(`learners/${learner.id}/licences`).send({ vehicleType: 'car', issuedOn: '2026-11-01' }).expect(201);
+  const { body: { test } } = await post('driving-tests').send({
+    enrolmentId: learner.enrolmentId, startsAt: at('08:00'), vehicleId: car.id,
+  }).expect(201);
+  clock.setTestNow(new Date(at('08:15')));
+  await post(`driving-tests/${test.id}/outcome`).send({ outcome: 'failed' }).expect(200);
+  clock.setTestNow(new Date(at('10:00')));
+  const record = async (time: string) => (await post('fines').send({
+    vehicleId: car.id, offenceAt: at(time), description: 'Signal violation', amountPaise: 50000,
+  }).expect(201)).body.fine;
+  expect(await record('08:14')).toMatchObject({ drivingTestId: test.id, learnerId: learner.id });
+  expect(await record('08:15')).toMatchObject({ drivingTestId: null, learnerId: null, tracedBy: 'none' });
 });
 
 it('A33 / A27 adds a bookable car and warns of bookings beyond the final insured day', async () => {

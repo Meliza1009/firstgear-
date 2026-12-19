@@ -1,8 +1,9 @@
 import { z } from 'zod';
+import { text as trimmedText } from '../../lib/validation.js';
 
 const amount = z.int().nonnegative().max(2147483647);
 const id = amount.positive();
-const text = z.string().trim().min(1);
+const text = trimmedText.min(1);
 const instant = z.iso.datetime({ offset: true }).transform(value => new Date(value));
 
 export const byId = z.object({ id: z.string().regex(/^[1-9]\d*$/).transform(Number).pipe(id) });
@@ -22,8 +23,8 @@ export const upload = z.strictObject({ filename: text.regex(/^[^/\\\x00-\x1f]+$/
 export const service = z.strictObject({
   serviceDate: z.iso.date(), description: text, costPaise: amount, nextServiceDueOn: z.iso.date().optional(),
 });
-export const fuel = z.strictObject({ fuelDate: z.iso.date(), costPaise: amount.positive(), note: z.string().trim().optional() });
-export const breakdown = z.strictObject({ note: z.string().trim().optional() });
+export const fuel = z.strictObject({ fuelDate: z.iso.date(), costPaise: amount.positive(), note: trimmedText.optional() });
+export const breakdown = z.strictObject({ note: trimmedText.optional() });
 export const garage = breakdown.extend({ startsAt: instant, endsAt: instant })
   .refine(value => value.startsAt < value.endsAt, { path: ['endsAt'], message: 'Choose a later end time.' });
 export const fine = z.strictObject({
