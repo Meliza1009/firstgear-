@@ -1,4 +1,4 @@
-import { puneDate } from '../lib/format'
+import { puneDate, schoolNow } from '../lib/format'
 import type { Enquiry, EnquiryInput, EnquiryStatus, LearnerSummary } from '../types'
 import { api, SampleError } from './client'
 import { orSample, samplePause } from './sample'
@@ -12,7 +12,7 @@ function sorted(list: Enquiry[]): Enquiry[] {
 
 export function listEnquiries(status: EnquiryStatus): Promise<Enquiry[]> {
   return orSample(
-    async () => (await api.get<Enquiry[]>('/enquiries', { params: { status } })).data,
+    async () => sorted((await api.get<Enquiry[]>('/enquiries', { params: { status } })).data),
     async () => {
       await samplePause()
       return sorted(data.enquiries.filter((e) => e.status === status))
@@ -58,7 +58,7 @@ export function createEnquiry(input: EnquiryInput): Promise<Enquiry> {
         enquirerPhone: input.enquirerPhone ?? '',
         notes: input.notes ?? '',
         followUpOn: input.followUpOn ?? null,
-        createdAt: new Date().toISOString(),
+        createdAt: schoolNow().toISOString(),
         learner,
       }
       data.enquiries.push(created)

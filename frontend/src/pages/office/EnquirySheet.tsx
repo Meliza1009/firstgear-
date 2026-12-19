@@ -165,6 +165,7 @@ export function EnquirySheet({ open, courses, onClose, onCreated }: Props) {
   return (
     <Sheet
       open={open}
+      busy={isSubmitting}
       title="New enquiry"
       description="Record the learner’s details and schedule a follow-up."
       onClose={close}

@@ -123,7 +123,7 @@ function EnquiryRow({ enquiry, course, onOpen }: { enquiry: Enquiry; course?: Co
           {initials(learner.fullName)}
         </span>
         <div className="min-w-0">
-          <p className="text-base leading-snug font-semibold text-gray-950">{learner.fullName}</p>
+          <Link to={`/office/learners/${learner.id}`} className="block text-base leading-snug font-semibold text-gray-950 hover:text-brand-700 hover:underline">{learner.fullName}</Link>
           <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-gray-600 tabular-nums">
             <a href={`tel:${learner.phone}`} className="underline decoration-gray-300 underline-offset-2 hover:text-brand-700 hover:decoration-brand-600">
               {formatPhone(learner.phone)}
@@ -305,6 +305,7 @@ function FollowUpDialog({ enquiry, onClose, onSaved }: { enquiry: Enquiry; onClo
   return (
     <Modal
       open
+      busy={saving}
       title="Change follow-up date"
       onClose={onClose}
       footer={

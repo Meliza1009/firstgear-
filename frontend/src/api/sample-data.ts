@@ -1,5 +1,5 @@
 import { addDays, puneDate } from '../lib/format'
-import type { Course, Enquiry, LearnerSummary, Lesson, User } from '../types'
+import type { Course, Enquiry, LearnerSummary, Lesson, User, VehicleType } from '../types'
 
 // Everything here is invented. It stands in for server routes that are not merged yet.
 
@@ -33,6 +33,16 @@ export const settings: Record<string, unknown> = {
   extra_lesson_price_paise: 45000,
   slot_step_minutes: 15,
   pickup_gap_minutes: 15,
+  morning_shift: { start: '06:00', end: '13:00' },
+  evening_shift: { start: '13:00', end: '20:00' },
+  gst_rate_bp: 1800,
+  prices_include_gst: true,
+  quiz_question_count: 10,
+  quiz_ready_percent: 80,
+  vehicle_reminder_days: 14,
+  licence_reminder_days: 30,
+  test_block_minutes: 120,
+  week_starts_on: 'Monday',
 }
 
 const person = (id: number, fullName: string, phone: string, dateOfBirth: string | null = null, address = ''): LearnerSummary => ({
@@ -52,6 +62,10 @@ export const learners: LearnerSummary[] = [
   person(4, 'Kabir Deshmukh', '9000000004', '2008-12-01', '7 Sai Park, Aundh, Pune'),
   person(5, 'Meera Iyer', '9000000005'),
   person(6, 'Dev Deshmukh', '9000000004'),
+  person(7, 'Kavya Nair', '9000000007', '1999-06-08'),
+  person(8, 'Sameer Kadam', '9000000008', '2000-07-01'),
+  person(9, 'Zoya Khan', '9000000009', '1998-05-18'),
+  person(10, 'Nikhil Bhosale', '9000000010', '2002-02-20'),
 ]
 
 const enquiry = (id: number, learnerId: number, rest: Partial<Enquiry>): Enquiry => ({
@@ -81,7 +95,63 @@ export const enquiries: Enquiry[] = [
   enquiry(5, 6, { source: 'walk_in', status: 'trial_booked', vehicleType: 'car', courseId: 2, wantsTrial: true, notes: 'Trial went well.', followUpOn: addDays(today, 2) }),
 ]
 
-export const lessons: Lesson[] = []
+// Changes made in a demo session live only in this tab until it is reloaded.
+export const demoAccounts: { user: User; password: string; linkedLearnerIds: number[]; payingLearnerIds?: number[] }[] = []
+export const demoPasswords = new Map<number, string>()
+
+export interface DemoEnrolment {
+  id: number
+  learnerId: number
+  courseId: number
+  status: 'active' | 'completed'
+  vehicleType: VehicleType
+  lessonsPurchased: number
+  wantsPickup: boolean
+  pickupAddress: string
+  wantsWomanInstructor: boolean
+  signedAt: string | null
+  createdAt: string
+}
+
+export const demoEnrolments: DemoEnrolment[] = [
+  {
+    id: 1, learnerId: 1, courseId: 3, status: 'active', vehicleType: 'car', lessonsPurchased: 20,
+    wantsPickup: true, pickupAddress: learners[0].address, wantsWomanInstructor: false,
+    signedAt: null, createdAt: puneIso(addDays(today, -12), 600),
+  },
+  ...[29, 162, 60, 2].map((days, index): DemoEnrolment => ({
+    id: 7 + index, learnerId: 7 + index, courseId: index === 3 ? 1 : 3, status: 'active',
+    vehicleType: index === 3 ? 'scooter' : 'car', lessonsPurchased: index === 3 ? 10 : 20,
+    wantsPickup: false, pickupAddress: '', wantsWomanInstructor: false,
+    signedAt: puneIso(addDays(today, -days), 615), createdAt: puneIso(addDays(today, -days), 600),
+  })),
+]
+
+function lesson(id: number, day: number, minute: number): Lesson {
+  const date = addDays(today, day)
+  return {
+    id, kind: 'course', status: day < 0 ? 'completed' : 'booked',
+    learnerId: 1, learnerName: learners[0].fullName, enrolmentId: 1,
+    instructorId: 1, instructorName: SAMPLE_USERS[2].fullName, vehicleId: 3, vehicleLabel: 'Car 3',
+    startsAt: puneIso(date, minute), endsAt: puneIso(date, minute + 45),
+    pickup: true, pickupAddress: learners[0].address, needsReschedule: false,
+  }
+}
+
+function schoolLesson(id: number, learnerId: number, minute: number, instructorId: number, instructorName: string, car: number): Lesson {
+  return {
+    ...lesson(id, 0, minute), enrolmentId: learnerId, learnerId,
+    learnerName: learners.find(l => l.id === learnerId)!.fullName, instructorId, instructorName,
+    vehicleId: car, vehicleLabel: `Car ${car}`, pickup: false, pickupAddress: '',
+  }
+}
+
+export const lessons: Lesson[] = [
+  lesson(1, -1, 510), lesson(2, 0, 540), lesson(3, 1, 510),
+  schoolLesson(4, 7, 615, 2, 'Priya Pawar', 5),
+  schoolLesson(5, 8, 690, 3, 'Sanjay Gokhale', 7),
+  schoolLesson(6, 9, 930, 8, 'Aditi Kulkarni', 2),
+]
 
 let nextId = 100
 export const newId = () => nextId++

@@ -16,6 +16,10 @@ import { applyServerErrors } from '../lib/forms'
 import { HOME, ROLE_LABEL } from '../navigation'
 import type { Role } from '../types'
 
+// These shortcuts select database accounts on local development servers only.
+// Authentication still goes through the normal password check.
+const seededAccounts = import.meta.env.DEV && import.meta.env.VITE_SEEDED_ACCOUNTS === 'true' && !sampleEnabled
+
 interface LoginForm {
   email: string
   password: string
@@ -50,11 +54,15 @@ export default function LoginPage() {
   const [sampleRole, setSampleRole] = useState<Role | null>(null)
   const {
     register,
+    setFocus,
+    setValue,
+    watch,
     handleSubmit,
     setError,
     formState: { errors, isSubmitting },
   } = useForm<LoginForm>({ defaultValues: { email: '', password: '' } })
 
+  const selectedAddress = watch('email')
   if (!ready) return <PageSpinner />
   if (user) {
     const from = (location.state as { from?: string } | null)?.from
@@ -67,7 +75,7 @@ export default function LoginPage() {
     if (role) setSampleRole(role)
     setFormError(null)
     try {
-      await signIn(email, password)
+      await signIn(email, password, !!role)
     } catch (error) {
       if (!applyServerErrors(error, setError)) setFormError(errorMessage(error))
     } finally {
@@ -124,22 +132,32 @@ export default function LoginPage() {
               </Button>
             </form>
 
-            {sampleEnabled ? (
+            {sampleEnabled || seededAccounts ? (
               <section className="mt-9 sm:mt-11" aria-labelledby="sample-logins">
                 <h2 id="sample-logins" className="flex items-center gap-4 text-sm font-medium tracking-normal text-gray-600 before:h-px before:flex-1 before:bg-gray-200 after:h-px after:flex-1 after:bg-gray-200">
-                  Try a demo account
+                  {seededAccounts ? 'Choose a school login' : 'Try a demo account'}
                 </h2>
                 <div className="mt-5 grid grid-cols-5 gap-1.5 sm:gap-2.5">
                   {SAMPLE_USERS.map((sample) => {
                     const IconFor = ROLE_ICON[sample.role]
+                    const address = sample.role === 'instructor' ? 'instructor1@firstgear.demo' : sample.email
                     return (
                       <button
                         key={sample.id}
                         type="button"
                         disabled={busy}
                         aria-busy={sampleRole === sample.role || undefined}
-                        onClick={() => submit({ email: sample.email, password: 'sample' }, sample.role)}
-                        className="flex min-h-19 flex-col items-center justify-center gap-2 rounded-xl text-[0.75rem] font-semibold text-gray-800 ring-1 ring-gray-200 ring-inset transition duration-200 hover:-translate-y-0.5 hover:bg-brand-50 hover:text-brand-800 hover:ring-brand-300 active:translate-y-0 disabled:opacity-60 sm:min-h-21 sm:text-sm"
+                        aria-pressed={seededAccounts ? selectedAddress === address : undefined}
+                        onClick={() => {
+                          if (seededAccounts) {
+                            setFormError(null)
+                            setValue('email', address, { shouldValidate: true })
+                            setFocus('password')
+                          } else {
+                            void submit({ email: sample.email, password: '' }, sample.role)
+                          }
+                        }}
+                        className="flex min-h-19 flex-col items-center justify-center gap-2 rounded-xl text-[0.75rem] font-semibold text-gray-800 ring-1 ring-gray-200 ring-inset transition duration-200 hover:-translate-y-0.5 hover:bg-brand-50 hover:text-brand-800 hover:ring-brand-300 active:translate-y-0 disabled:opacity-60 sm:min-h-21 sm:text-sm aria-pressed:bg-brand-50 aria-pressed:ring-brand-500"
                       >
                         {sampleRole === sample.role ? <Spinner className="size-6" /> : <IconFor weight="duotone" className="size-6 text-brand-600" aria-hidden />}
                         {ROLE_LABEL[sample.role]}

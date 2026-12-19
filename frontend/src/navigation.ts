@@ -7,6 +7,7 @@ import {
   DotsThreeCircle,
   Exam,
   House,
+  GearSix,
   IdentificationCard,
   Receipt,
   SteeringWheel,
@@ -23,9 +24,8 @@ export interface NavItem {
   end?: boolean
 }
 
-// The owner lands on the office screens until the owner dashboard (/owner, built by the DB lane) is merged.
 export const HOME: Record<Role, string> = {
-  owner: '/office',
+  owner: '/owner',
   office: '/office',
   instructor: '/instructor',
   learner: '/learner',
@@ -55,9 +55,11 @@ const OPERATIONS_NAV: NavItem[] = [
 
 const DASHBOARD: NavItem = { to: '/owner', label: 'Dashboard', icon: ChartLineUp, end: true }
 
+const SETTINGS: NavItem = { to: '/owner/settings', label: 'Settings', icon: GearSix }
+
 export const staffNav = (role: Role) => [
   { label: 'School', items: role === 'owner' ? [DASHBOARD, ...OFFICE_NAV] : OFFICE_NAV },
-  { label: 'Operations', items: OPERATIONS_NAV },
+  { label: 'Operations', items: role === 'owner' ? [...OPERATIONS_NAV, SETTINGS] : OPERATIONS_NAV },
 ]
 
 export const INSTRUCTOR_TABS: NavItem[] = [

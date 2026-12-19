@@ -5,6 +5,7 @@ export interface User {
   email: string
   fullName: string
   role: Role
+  isActive?: boolean
   learnerId: number | null
   instructorId: number | null
 }
@@ -103,6 +104,8 @@ export interface Lesson {
   status: LessonStatus
   learnerId: number
   learnerName: string
+  learnerPhone?: string
+  vehicleType?: VehicleType
   enrolmentId: number | null
   instructorId: number
   instructorName: string
