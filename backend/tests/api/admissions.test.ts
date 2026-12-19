@@ -47,6 +47,8 @@ integration('Admissions', () => {
     const { enrolment, invoice, learnerLogin, parentLogin } = created.body;
     expect(enrolment.learnerId).toBe(learner.id);
     expect(invoice.totalPaise).toBe(765000);
+    expect((await pool.query('SELECT pays_for_course FROM learner_parents WHERE learner_id = $1',
+      [learner.id])).rows[0].pays_for_course).toBe(false);
     expect(Boolean(learnerLogin.temporaryPassword && parentLogin.temporaryPassword)).toBe(true);
     expect(rejected.body).toMatchObject({
       code: 'ENQUIRY_ALREADY_ENROLLED', details: { enrolmentId: enrolment.id },

@@ -36,8 +36,8 @@ async function linkParent(client: PoolClient, password: Admissions['password'], 
     throw conflict('EMAIL_IN_USE', 'That email is already in use.');
   }
   const created = existing ? undefined : await createLogin(client, password, 'parent', parent, now);
-  await client.query(`INSERT INTO learner_parents (learner_id, parent_user_id)
-    VALUES ($1, $2) ON CONFLICT DO NOTHING`, [learnerId, created?.id ?? existing.id]);
+  await client.query(`INSERT INTO learner_parents (learner_id, parent_user_id, pays_for_course)
+    VALUES ($1, $2, false) ON CONFLICT DO NOTHING`, [learnerId, created?.id ?? existing.id]);
   return created?.login;
 }
 

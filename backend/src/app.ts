@@ -7,6 +7,8 @@ import { config } from './config.js';
 import { errorHandler, notFoundHandler } from './middleware/error.js';
 import { lookupsRouter } from './modules/lookups/routes.js';
 import { admissionsRouter } from './modules/admissions/routes.js';
+import { trainingRouter } from './modules/training/routes.js';
+import { notificationsRouter } from './modules/notifications/routes.js';
 
 export type Role = 'office' | 'owner' | 'instructor' | 'learner' | 'parent';
 export interface AuthUser {
@@ -90,12 +92,14 @@ if (auth) {
   app.use('/api', auth.authenticate);
   if (db) {
     app.use('/api', lookupsRouter({ db, auth }));
+    app.use('/api', notificationsRouter({ db, auth }));
     const records = await loadModule<Core['records']>('./db/records', ['lessonCounts', 'learnerHistory']);
     const invoice = await loadModule<Core['invoice']>('./modules/finance/invoice', ['createEnrolmentInvoice']);
     const password = await loadModule<Core['password']>('./lib/password', ['hashPassword', 'temporaryPassword']);
     if (records && invoice && password) {
       app.use('/api', admissionsRouter({ db, auth, records, invoice, password }));
     }
+    if (records) app.use('/api', trainingRouter({ db, auth, records }));
   }
   for (const name of ['scheduling', 'fleet', 'finance', 'reports']) {
     const key = name + 'Router';

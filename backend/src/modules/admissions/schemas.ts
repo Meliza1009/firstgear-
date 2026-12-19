@@ -1,7 +1,6 @@
 import { z } from 'zod';
-import { id, vehicleType } from '../../lib/validation.js';
+import { id, text, vehicleType } from '../../lib/validation.js';
 
-const text = z.string().trim().refine(value => !value.includes('\0'), 'Remove null characters.');
 const required = text.min(1);
 const email = text.toLowerCase().pipe(z.email());
 const contact = z.strictObject({
