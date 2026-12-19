@@ -11,6 +11,15 @@ export type VehicleRequest = VehicleWindow & { preferredId?: number };
 
 export { isoIst as puneTimestamp } from '../../lib/time.js';
 
+// The seed stores { start, end }. The timetable also uses ranges such as 06:00–13:00.
+function shiftMinutes(shift: string | { start: string; end: string } | undefined,
+  defaultStart: number, defaultEnd: number): [number, number] {
+  if (shift == null) return [defaultStart, defaultEnd];
+  const times = typeof shift === 'string' ? shift.trim().split(/\s*[-–]\s*/) : [shift.start, shift.end];
+  if (times.length !== 2) throw new RangeError('Expected one shift start and end.');
+  return [clockToMinutes(times[0]), clockToMinutes(times[1])];
+}
+
 export async function schedulingRules(client: Reader) {
   const { rows } = await client.query(
     `SELECT key,value FROM settings WHERE key=ANY($1::text[])`,
@@ -18,14 +27,17 @@ export async function schedulingRules(client: Reader) {
       'pickup_gap_minutes', 'extra_lesson_price_paise', 'late_cancel_hours']],
   );
   const settings = Object.fromEntries(rows.map(({ key, value }) => [key, value]));
+  const [morningStart, morningEnd] = shiftMinutes(
+    settings.morning_shift, defaultHours.morningStart, defaultHours.morningEnd,
+  );
+  const [eveningStart, eveningEnd] = shiftMinutes(
+    settings.evening_shift, defaultHours.eveningStart, defaultHours.eveningEnd,
+  );
   const hours: Hours = {
     open: settings.opening_time ? clockToMinutes(settings.opening_time) : defaultHours.open,
     close: settings.closing_time ? clockToMinutes(settings.closing_time) : defaultHours.close,
     step: settings.slot_step_minutes ?? defaultHours.step,
-    morningStart: settings.morning_shift ? clockToMinutes(settings.morning_shift.start) : defaultHours.morningStart,
-    morningEnd: settings.morning_shift ? clockToMinutes(settings.morning_shift.end) : defaultHours.morningEnd,
-    eveningStart: settings.evening_shift ? clockToMinutes(settings.evening_shift.start) : defaultHours.eveningStart,
-    eveningEnd: settings.evening_shift ? clockToMinutes(settings.evening_shift.end) : defaultHours.eveningEnd,
+    morningStart, morningEnd, eveningStart, eveningEnd,
   };
   return { hours, pickupGap: settings.pickup_gap_minutes ?? 15,
     lateHours: settings.late_cancel_hours ?? 3, pricePaise: settings.extra_lesson_price_paise ?? 45000 };
