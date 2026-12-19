@@ -1,1 +1,153 @@
 @import "tailwindcss";
+@import "./fonts.css";
+
+/* Cobalt for actions, signal orange for the mark and road details. */
+@theme {
+  --font-sans: "Barlow", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Barlow", ui-sans-serif, system-ui, sans-serif;
+  --font-sign: "Barlow Semi Condensed", "Barlow", ui-sans-serif, sans-serif;
+
+  --color-gray-50: #f8fafd;
+  --color-gray-100: #f2f5fa;
+  --color-gray-200: #e1e6f0;
+  --color-gray-300: #ccd4e2;
+  --color-gray-400: #929eb2;
+  --color-gray-500: #64728b;
+  --color-gray-600: #52617a;
+  --color-gray-700: #384a65;
+  --color-gray-800: #273850;
+  --color-gray-900: #172947;
+  --color-gray-950: #0b1e3c;
+
+  --color-brand-50: #eff5ff;
+  --color-brand-100: #dfebff;
+  --color-brand-200: #bed4ff;
+  --color-brand-300: #94b6ff;
+  --color-brand-400: #668fff;
+  --color-brand-500: #3c71f7;
+  --color-brand-600: #2357e8;
+  --color-brand-700: #1b48cc;
+  --color-brand-800: #193fa3;
+  --color-brand-900: #18377a;
+  --color-brand-950: #102754;
+
+  --shadow-surface: 0 2px 5px rgb(29 52 98 / 0.035), 0 8px 28px -16px rgb(29 52 98 / 0.14);
+  --shadow-pop: 0 2px 6px rgb(16 37 79 / 0.07), 0 22px 52px -16px rgb(16 37 79 / 0.25);
+
+  --ease-snappy: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --animate-pop-in: pop-in 220ms var(--ease-snappy) both;
+  --animate-sheet-right: sheet-right 320ms var(--ease-snappy) both;
+  --animate-sheet-left: sheet-left 320ms var(--ease-snappy) both;
+  --animate-rise: rise 260ms var(--ease-snappy) both;
+
+  @keyframes pop-in {
+    from { opacity: 0; transform: translateY(6px) scale(0.98); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes sheet-right {
+    from { opacity: 0.4; transform: translateX(40px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes sheet-left {
+    from { opacity: 0.4; transform: translateX(-40px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: none; }
+  }
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-gray-100 font-sans text-gray-900 antialiased;
+  }
+  h1,
+  h2,
+  h3 {
+    letter-spacing: -0.025em;
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-brand-600);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--color-brand-200);
+  }
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+  dialog::backdrop {
+    background: rgb(11 30 60 / 0.42);
+    backdrop-filter: blur(2px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* On phones the same poster becomes a landscape strip below the wordmark. */
+.school-banner {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: end;
+  gap: 1rem;
+  width: min(100% - 2.5rem, 27rem);
+  margin-inline: auto;
+  padding-top: 1.25rem;
+}
+
+.school-road {
+  width: 100%;
+  height: clamp(8rem, 42vw, 12.5rem);
+  object-fit: cover;
+  object-position: 50% 90%;
+  border-radius: 1rem;
+}
+
+@media (width >= 64rem) {
+  .school-banner {
+    container-type: size;
+    display: block;
+    width: 100%;
+    position: relative;
+    overflow: hidden;
+    border-radius: 1.5rem;
+    padding: 0;
+    background-color: #bbe6fb;
+  }
+  .school-road {
+    position: absolute;
+    bottom: 0;
+    height: 100%;
+    max-height: 136cqw;
+    object-position: 50% bottom;
+    border-radius: 0;
+    mask-image: linear-gradient(transparent, black 10%);
+  }
+  .school-banner > div {
+    padding: min(5.5cqh, 8cqw) 8cqw 0;
+  }
+  .school-headline {
+    position: relative;
+    margin: clamp(1.5rem, 42cqh - 42cqw, 8cqh) 8cqw 0;
+    font-size: min(9.2cqw, 7.5cqh);
+    line-height: 1.01;
+  }
+}
