@@ -5,6 +5,7 @@ import helmet from 'helmet';
 import type { Pool, PoolClient } from 'pg';
 import { config } from './config.js';
 import { errorHandler, notFoundHandler } from './middleware/error.js';
+import { lookupsRouter } from './modules/lookups/routes.js';
 
 export type Role = 'office' | 'owner' | 'instructor' | 'learner' | 'parent';
 export interface AuthUser {
@@ -76,12 +77,17 @@ const login = await loadModule<{ authRouter: Router }>('./modules/auth/routes', 
 export const app = express();
 app.use(helmet());
 app.use(cors({ origin: config.frontendUrls }));
-app.use(express.json({ limit: '1mb' }));
+const json = express.json({ limit: '1mb' });
+app.use((req, res, next) => {
+  if (req.method === 'POST' && /^\/api\/learners\/[^/]+\/files\/?$/i.test(req.path)) return next();
+  json(req, res, next);
+});
 app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 
 if (login) app.use('/api', login.authRouter);
 if (auth) {
   app.use('/api', auth.authenticate);
+  if (db) app.use('/api', lookupsRouter({ db, auth }));
   for (const name of ['scheduling', 'fleet', 'finance', 'reports']) {
     const key = name + 'Router';
     const routes = await loadModule<Record<string, Router>>('./modules/' + name + '/routes', [key]);

@@ -1,12 +1,10 @@
 import { app, db, loadModule } from './app.js';
 import { clock } from './clock.js';
 import { config } from './config.js';
+import { clockOffset } from './modules/lookups/service.js';
 
 async function start() {
-  if (db) {
-    const { rows } = await db.pool.query("SELECT value FROM settings WHERE key = 'clock_offset_seconds'");
-    clock.setOffsetSeconds(Number(rows[0]?.value ?? 0));
-  }
+  if (db) clock.setOffsetSeconds(await clockOffset(db.pool));
 
   const jobs = await loadModule<{ startReminderWorker(): () => void }>(
     './modules/notifications/jobs', ['startReminderWorker'],
