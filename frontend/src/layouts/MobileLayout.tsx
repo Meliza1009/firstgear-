@@ -1,6 +1,7 @@
 import { Suspense } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { Logo } from '../components/Logo'
+import Notifications from '../components/Notifications'
 import { SampleBadge } from '../components/SampleBadge'
 import { PageSpinner } from '../components/ui'
 import { UserMenu } from '../components/UserMenu'
@@ -20,8 +21,9 @@ export function MobileLayout({ tabs }: { tabs: NavItem[] }) {
           <Link to={tabs[0].to} className="flex rounded-lg">
             <Logo />
           </Link>
-          <div className="flex items-center gap-1.5 sm:gap-4">
+          <div className="flex items-center gap-0.5 min-[400px]:gap-1.5 sm:gap-4">
             <SampleBadge />
+            <Notifications />
             <UserMenu />
           </div>
         </div>

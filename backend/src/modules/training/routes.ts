@@ -14,6 +14,11 @@ export function trainingRouter(deps: training.TrainingDeps): Router {
     res.json(await training.completeLesson(deps, currentUser(req), id, completionBody.parse(req.body)));
   });
 
+  router.post('/lessons/:id/no-show', teachingStaff, async (req, res) => {
+    const { id } = idParams.parse(req.params);
+    res.json(await training.markNoShow(deps, currentUser(req), id));
+  });
+
   router.get('/learners/:id/progress', requireRole('owner', 'office', 'instructor', 'learner', 'parent'),
     async (req, res) => {
       const { id } = idParams.parse(req.params);

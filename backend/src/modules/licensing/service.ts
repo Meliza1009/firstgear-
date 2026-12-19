@@ -4,6 +4,8 @@ import { clock } from '../../clock.js';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { notify } from '../../lib/notify.js';
 import { isoIst, istDate } from '../../lib/time.js';
+import { balancePaise } from '../finance/service.js';
+import { lockLearnerIfFree } from '../scheduling/resources.js';
 import { checkTestDate, flags, rankCars, retestDates, selectCar, stage, unavailable } from './policy.js';
 import type { Booking, Licence, Move, Outcome, Review } from './schemas.js';
 
@@ -112,7 +114,7 @@ export async function addLicence({ db }: Licensing, actor: AuthUser, learnerId: 
 type Enrolment = {
   id: number;
   learnerId: number;
-  userId: number;
+  userId: number | null;
   vehicleType: Licence['vehicleType'];
   schoolCar: boolean;
   blockMinutes: number;
@@ -224,6 +226,10 @@ export async function bookOrMove(deps: Licensing, actor: AuthUser, input: Bookin
 
       window = testWindow(enrolment, startsAt, testId);
       const { endsAt } = window;
+      // Prioritise a learner clash even when their lesson also holds the preferred car.
+      if (!await lockLearnerIfFree(client, learnerId, window, { drivingTestId: testId })) {
+        throw conflict('LEARNER_BUSY', 'The learner already has a booking at that time.');
+      }
       const vehicleId = enrolment.schoolCar
         ? await lockCar(client, deps.reservations, window, input.vehicleId)
         : null;
@@ -242,14 +248,14 @@ export async function bookOrMove(deps: Licensing, actor: AuthUser, input: Bookin
       await deps.reservations.replaceTestReservations(client, {
         testId: test.id, learnerId, vehicleId, startsAt, endsAt,
       });
-      await notify(client, {
+      if (userId) await notify(client, {
         userId,
         kind: testId ? 'test_moved' : 'test_booked',
         title: testId ? 'Driving test moved' : 'Driving test booked',
         body: `Your driving test is on ${isoIst(startsAt).slice(0, 16).replace('T', ' ')} IST.`,
         link: '/learner/licence',
       });
-      return presentTest(test);
+      return { test: presentTest(test), balancePaise: await balancePaise(client, learnerId) };
     });
   } catch (error) {
     // The failed transaction must roll back before we can offer a fresh ranking.
@@ -265,19 +271,51 @@ export async function bookOrMove(deps: Licensing, actor: AuthUser, input: Bookin
   }
 }
 
+async function lockScheduledTest(client: PoolClient, testId: number) {
+  const enrolment = await course(client, { testId }, true);
+  const { rows: [test] } = await client.query<Test>(
+    `SELECT ${testColumns} FROM driving_tests WHERE id = $1 FOR UPDATE`, [testId],
+  );
+  if (!test) throw notFound();
+  if (test.outcome !== 'scheduled') throw alreadyRecorded();
+  return { enrolment, test };
+}
+
+export function cancelTest({ db }: Licensing, testId: number) {
+  return db.withTransaction(async client => {
+    const { enrolment, test } = await lockScheduledTest(client, testId);
+    // A cancelled booking is no longer evidence of who drove the car. Preserve staff decisions.
+    await client.query(`
+      UPDATE fines SET driving_test_id = NULL,
+        learner_id = CASE WHEN traced_by = 'staff' THEN learner_id END,
+        instructor_id = CASE WHEN traced_by = 'staff' THEN instructor_id END,
+        trace_basis = CASE WHEN traced_by = 'staff' THEN trace_basis END,
+        traced_by = CASE WHEN traced_by = 'staff' THEN 'staff' ELSE 'none' END
+      WHERE driving_test_id = $1`, [testId]);
+    // Both resource holds cascade on delete. Called-off tests do not consume an attempt.
+    await client.query('DELETE FROM driving_tests WHERE id = $1', [testId]);
+    if (enrolment.userId) await notify(client, {
+      userId: enrolment.userId, kind: 'test_cancelled', title: 'Driving test cancelled',
+      body: `Your driving test on ${isoIst(test.startsAt).slice(0, 16).replace('T', ' ')} IST was cancelled.`,
+      link: '/learner/licence',
+    });
+  });
+}
+
 export function recordOutcome({ db }: Licensing, testId: number, outcome: Outcome) {
   return db.withTransaction(async client => {
-    const enrolment = await course(client, { testId }, true);
-    const { rows: [current] } = await client.query<Test>(
-      `SELECT ${testColumns} FROM driving_tests WHERE id = $1 FOR UPDATE`, [testId],
-    );
-    if (!current) throw notFound();
-    if (current.outcome !== 'scheduled') throw alreadyRecorded();
+    const { enrolment, test: current } = await lockScheduledTest(client, testId);
     const now = clock.now();
     if (now < current.startsAt) throw conflict('TEST_NOT_STARTED', 'The test has not started yet.');
     const { rows: [test] } = await client.query<Test>(`
-      UPDATE driving_tests SET outcome = $2, outcome_recorded_at = $3
+      UPDATE driving_tests SET outcome = $2, outcome_recorded_at = $3, needs_reschedule = FALSE
       WHERE id = $1 RETURNING ${testColumns}`, [testId, outcome, now]);
+    // Preserve the elapsed allocation. An outcome at the exact start would create an empty range.
+    await client.query('DELETE FROM reservations WHERE driving_test_id = $1 AND lower(during) >= $2',
+      [testId, now]);
+    await client.query(`
+      UPDATE reservations SET during = tstzrange(lower(during), $2, '[)')
+      WHERE driving_test_id = $1 AND upper(during) > $2`, [testId, now]);
     const { userId, learnerId } = enrolment;
 
     if (outcome === 'passed') {
@@ -287,7 +325,7 @@ export function recordOutcome({ db }: Licensing, testId: number, outcome: Outcom
         WHERE NOT EXISTS (SELECT 1 FROM enrolments e WHERE e.learner_id = $1 AND e.course_id = c.id)
         ORDER BY c.id`, [learnerId]);
       const names = courses.map(course => course.name).join(', ');
-      await notify(client, {
+      if (userId) await notify(client, {
         userId,
         kind: 'test_passed',
         title: 'You passed your driving test!',
@@ -302,7 +340,7 @@ export function recordOutcome({ db }: Licensing, testId: number, outcome: Outcom
              COALESCE((SELECT value::integer FROM settings WHERE key = 'extra_lesson_price_paise'), 45000) AS "extraPrice"
       FROM learner_licences WHERE id = $1`, [test.licenceId]);
     const cost = (licence.extraPrice / 100).toLocaleString('en-IN', { style: 'currency', currency: 'INR' });
-    await notify(client, {
+    if (userId) await notify(client, {
       userId,
       kind: 'test_failed',
       title: 'Driving test result',

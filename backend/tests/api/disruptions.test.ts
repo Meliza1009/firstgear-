@@ -34,6 +34,15 @@ it('A15 accepts only one concurrent breakdown and replaces the car in chronologi
   const notices = await pool.query("SELECT user_id FROM notifications WHERE kind IN ('breakdown','reassigned')");
   expect(notices.rows.map((r: { user_id: number }) => r.user_id).sort()).toEqual(
     [office.id, a.userId, b.userId, ...instructors.map(i => i.userId)].sort());
+  const path = `/api/vehicles/${cars[0].id}`;
+  const desk = await api().get(path).set('Authorization', office.auth).expect(200);
+  expect(desk.body.moved).toEqual(reports.find(r => r.status === 201)?.body.moved);
+  const alerts = await pool.query("SELECT user_id,link FROM notifications WHERE kind='vehicle_moved'");
+  expect(alerts.rows).toEqual([earlier, later].map(() => ({
+    user_id: office.id, link: `/office/fleet/${cars[0].id}`,
+  })));
+  await api().post(`${path}/restore`).set('Authorization', office.auth).expect(200);
+  expect((await api().get(path).set('Authorization', office.auth).expect(200)).body.moved).toEqual([]);
 });
 
 it('A16 keeps flagged lessons uncounted, permits free cancellation and restores future slots', async () => {

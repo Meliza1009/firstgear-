@@ -38,14 +38,14 @@ it('A5 keeps the 15-way rush within available capacity and returns other times',
   }
 
   const holds = await pool.query(
-    `SELECT lesson_id, count(instructor_id)::int AS instructors, count(vehicle_id)::int AS vehicles
+    `SELECT lesson_id, count(instructor_id)::int AS instructors, count(vehicle_id)::int AS vehicles, count(learner_id)::int AS learners
      FROM reservations GROUP BY lesson_id`,
   );
   expect(holds.rows).toHaveLength(successes.length);
-  for (const hold of holds.rows) expect(hold).toMatchObject({ instructors: 1, vehicles: 1 });
+  for (const hold of holds.rows) expect(hold).toMatchObject({ instructors: 1, vehicles: 1, learners: 1 });
   const overlaps = await pool.query(
     `SELECT 1 FROM reservations a JOIN reservations b ON a.id < b.id AND a.during && b.during
-     WHERE a.instructor_id = b.instructor_id OR a.vehicle_id = b.vehicle_id`,
+     WHERE a.instructor_id = b.instructor_id OR a.vehicle_id = b.vehicle_id OR a.learner_id = b.learner_id`,
   );
   expect(overlaps.rows).toHaveLength(0);
 });
@@ -57,10 +57,10 @@ it('A6 allows one of two simultaneous requests for the last car', async () => {
   expect(results.map(r => r.status).sort()).toEqual([201, 409]);
   expect(results.find(r => r.status === 409)?.body.code).toBe('SLOT_UNAVAILABLE');
   expect((await pool.query('SELECT id FROM lessons')).rows).toHaveLength(1);
-  expect((await pool.query('SELECT id FROM reservations')).rows).toHaveLength(2);
+  expect((await pool.query('SELECT id FROM reservations')).rows).toHaveLength(3);
 });
 
-it('A7 rolls back both reservations and the lesson when a move fails', async () => {
+it('A7 rolls back all three reservations and the lesson when a move fails', async () => {
   const { learners: [a, b] } = await operationsFixture({ cars: 1 });
   const original = await bookLesson(a.auth, a.enrolmentId, at('10:00')).expect(201);
   await bookLesson(b.auth, b.enrolmentId, at('11:00')).expect(201);
@@ -70,7 +70,7 @@ it('A7 rolls back both reservations and the lesson when a move fails', async () 
      JOIN reservations r ON r.lesson_id = l.id WHERE l.id = $1 ORDER BY r.id`, [id],
   )).rows;
   const before = await snapshot();
-  expect(before).toHaveLength(2);
+  expect(before).toHaveLength(3);
   const failed = await api().post(`/api/lessons/${id}/move`).set('Authorization', a.auth)
     .send({ startsAt: at('11:00') }).expect(409);
   expect(failed.body.code).toBe('SLOT_UNAVAILABLE');
@@ -185,7 +185,7 @@ it('does not allocate a second pair or bill twice when the same learner submits 
   expect(results.map(r => r.status).sort()).toEqual([201, 409]);
   const refused = results.find(r => r.status === 409)!;
   expect(refused.body.details.alternatives[0]).toBe(at('09:45'));
-  expect((await pool.query('SELECT FROM reservations')).rowCount).toBe(2);
+  expect((await pool.query('SELECT FROM reservations')).rowCount).toBe(3);
   expect((await pool.query('SELECT FROM invoices')).rowCount).toBe(0);
   const { body } = await api().get('/api/availability').set('Authorization', a.auth)
     .query({ enrolmentId: a.enrolmentId, date: '2026-12-21' }).expect(200);

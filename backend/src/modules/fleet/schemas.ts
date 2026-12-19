@@ -6,6 +6,17 @@ const text = z.string().trim().min(1);
 const instant = z.iso.datetime({ offset: true }).transform(value => new Date(value));
 
 export const byId = z.object({ id: z.string().regex(/^[1-9]\d*$/).transform(Number).pipe(id) });
+export const vehicle = z.strictObject({
+  label: text,
+  plate: text.toUpperCase(),
+  vehicleType: z.enum(['car', 'scooter']),
+  nextServiceDueOn: z.iso.date().nullable().optional(),
+  insuranceExpiresOn: z.iso.date().nullable().optional(),
+  isActive: z.boolean().optional(),
+});
+export const vehicleChange = vehicle.partial().refine(data => Object.keys(data).length > 0, 'Choose a field to change.');
+export type Vehicle = z.infer<typeof vehicle>;
+
 export const paper = z.strictObject({ title: text, expiresOn: z.iso.date().optional() });
 export const upload = z.strictObject({ filename: text.regex(/^[^/\\\x00-\x1f]+$/) });
 export const service = z.strictObject({

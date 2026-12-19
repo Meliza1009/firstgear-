@@ -1,4 +1,5 @@
-import { CaretDown, SignOut } from '@phosphor-icons/react'
+import { CaretDown, SignOut, UserCircle } from '@phosphor-icons/react'
+import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/context'
 import { initials } from '../lib/format'
 import { ROLE_LABEL } from '../navigation'
@@ -6,6 +7,7 @@ import { Menu } from './ui'
 
 /** The signed-in person, with sign out. The name is hidden on narrow screens; the initials stay. */
 export function UserMenu() {
+  const navigate = useNavigate()
   const { user, signOut } = useAuth()
   if (!user) return null
   return (
@@ -28,11 +30,14 @@ export function UserMenu() {
         <>
           <p className="text-[15px] font-semibold wrap-anywhere text-gray-900">{user.fullName}</p>
           <p className="text-sm wrap-anywhere text-gray-600">
-            {ROLE_LABEL[user.role]}, {user.email}
+            {ROLE_LABEL[user.role]}{user.email && ` · ${user.email}`}
           </p>
         </>
       }
-      items={[{ label: 'Sign out', icon: SignOut, onSelect: signOut }]}
+      items={[
+        { label: 'My account', icon: UserCircle, onSelect: () => navigate('/account') },
+        { label: 'Sign out', icon: SignOut, onSelect: () => { signOut(); navigate('/login', { replace: true }) } },
+      ]}
     />
   )
 }

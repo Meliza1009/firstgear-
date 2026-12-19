@@ -1,0 +1,100 @@
+.owner-table {
+  width: 100%;
+  font-size: 0.9375rem;
+  text-align: right;
+}
+
+.owner-table :is(th, td) {
+  padding: 0.75rem 0.5rem;
+  border-top: 1px solid var(--color-gray-200);
+}
+
+.owner-table :first-child:is(td, th) {
+  padding-left: 1.25rem;
+  text-align: left;
+}
+
+.owner-table :last-child:is(td, th) {
+  padding-right: 1.25rem;
+  font-weight: 600;
+}
+
+.owner-table thead {
+  background: var(--color-gray-50);
+  color: var(--color-gray-600);
+  font-size: 0.875rem;
+}
+
+.owner-table th {
+  font-weight: 600;
+}
+
+@media screen and (width < 520px) {
+  .fleet-costs thead {
+    display: none;
+  }
+
+  .fleet-costs tbody tr:not(.hidden) {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.5rem;
+    border-top: 1px solid var(--color-gray-200);
+    padding: 1rem 1.25rem;
+  }
+
+  .owner-table.fleet-costs tbody :is(th, td) {
+    border: 0;
+    padding: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .fleet-costs th {
+    grid-column: span 2;
+  }
+
+  .fleet-costs td:last-child {
+    grid-row: 1;
+    grid-column: 3;
+  }
+
+  .fleet-costs td:nth-child(2) {
+    text-align: left;
+  }
+
+  .fleet-costs td:nth-child(3) {
+    text-align: center;
+  }
+
+  .fleet-costs td span {
+    color: var(--color-gray-600);
+    font-size: 0.875rem;
+  }
+}
+
+@media print {
+  body:has(.owner-report) {
+    background: white;
+  }
+
+  body:has(.owner-report) :is(header, aside, button, nav, [aria-live="polite"]:empty) {
+    display: none;
+  }
+
+  main:has(.owner-report) {
+    padding: 0;
+  }
+
+  .owner-report :is(.grid, .flex, .overflow-x-auto) {
+    overflow: visible;
+  }
+
+  .owner-report :is(section, dl, tr) {
+    break-inside: avoid;
+    box-shadow: none;
+  }
+
+  .owner-report .owner-table :is(th, td) {
+    padding: 0.25rem;
+    font-size: 0.78rem;
+  }
+}

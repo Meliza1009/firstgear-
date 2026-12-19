@@ -36,8 +36,12 @@ async function linkParent(client: PoolClient, password: Admissions['password'], 
     throw conflict('EMAIL_IN_USE', 'That email is already in use.');
   }
   const created = existing ? undefined : await createLogin(client, password, 'parent', parent, now);
+  // The payment flag belongs to the learner/parent pair across all courses.
   await client.query(`INSERT INTO learner_parents (learner_id, parent_user_id, pays_for_course)
-    VALUES ($1, $2, false) ON CONFLICT DO NOTHING`, [learnerId, created?.id ?? existing.id]);
+    VALUES ($1, $2, coalesce($3, false))
+    ON CONFLICT (learner_id, parent_user_id) DO UPDATE SET
+      pays_for_course = learner_parents.pays_for_course OR excluded.pays_for_course`,
+  [learnerId, created?.id ?? existing.id, parent.paysForCourse]);
   return created?.login;
 }
 
@@ -87,7 +91,16 @@ export function enrol(deps: Admissions, actor: AuthUser, target: Target, input: 
       learnerId = target.learnerId;
     }
     const learner = await getLearner(client, learnerId, true);
-    const pickupAddress = input.pickupAddress ?? (input.wantsPickup ? enquiryAddress || learner.address : '');
+    const birthDate = input.dateOfBirth ?? learner.dateOfBirth;
+    if (!birthDate) {
+      throw badRequest('VALIDATION_ERROR', 'Enter a date of birth before enrolling.', [
+        { path: 'dateOfBirth', message: 'Enter the learner’s date of birth.' },
+      ]);
+    }
+    if (birthDate !== learner.dateOfBirth) {
+      await client.query('UPDATE learners SET date_of_birth = $2 WHERE id = $1', [learnerId, birthDate]);
+    }
+    const pickupAddress = input.wantsPickup ? input.pickupAddress || enquiryAddress || learner.address : '';
     const courses = await client.query<Course>(`SELECT name, priced_per_lesson, price_paise, vehicle_type,
       lessons_included, lesson_minutes, includes_pickup FROM courses WHERE id = $1`, [input.courseId]);
     const course = courses.rows[0];

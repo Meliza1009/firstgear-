@@ -1,11 +1,15 @@
 import { z } from 'zod';
+import { clock } from '../../clock.js';
+import { istDate } from '../../lib/time.js';
 import { id, text, vehicleType } from '../../lib/validation.js';
 
 const required = text.min(1);
 const email = text.toLowerCase().pipe(z.email());
+const dateOfBirth = z.iso.date().refine(value => value <= istDate(clock.now()),
+  'The date of birth cannot be in the future.');
 const contact = z.strictObject({
   fullName: required, phone: required, email: email.optional(),
-  dateOfBirth: z.iso.date().optional(), address: text.optional(),
+  dateOfBirth: dateOfBirth.optional(), address: text.optional(),
 });
 
 export const editLearner = contact.partial().refine(
@@ -18,6 +22,7 @@ export const enquiry = z.strictObject({
   learnerId: id.optional(), learner: contact.optional(),
   vehicleType, courseId: id.optional(),
   hasLearnerLicence: z.boolean(), wantsTrial: z.boolean(),
+  followUpOn: z.iso.date().optional(),
   pickupAddress: text.optional(), pickupTimeNote: text.optional(),
   enquirerName: text.optional(), enquirerPhone: text.optional(), notes: text.optional(),
 }).refine(value => Boolean(value.learnerId) !== Boolean(value.learner), {
@@ -27,12 +32,17 @@ export const enquiry = z.strictObject({
 export const enquiryFilter = z.strictObject({
   status: z.enum(['open', 'trial_booked', 'enrolled', 'closed']).optional(),
 });
-export const closeEnquiry = z.strictObject({ status: z.literal('closed'), notes: text.optional() });
+export const editEnquiry = z.strictObject({
+  status: z.literal('closed').optional(), notes: text.optional(), followUpOn: z.iso.date().optional(),
+}).refine(value => Object.keys(value).length > 0, 'Choose a field to change.');
 
 export const enrol = z.strictObject({
   courseId: id, wantsPickup: z.boolean(), pickupAddress: text.optional(),
   wantsWomanInstructor: z.boolean(), learnerEmail: email,
-  parent: z.strictObject({ fullName: required, email, phone: text.optional() }).optional(),
+  dateOfBirth: dateOfBirth.optional(),
+  parent: z.strictObject({
+    fullName: required, email, phone: text.optional(), paysForCourse: z.boolean().optional(),
+  }).optional(),
   governmentFees: z.array(z.strictObject({
     description: required, amountPaise: z.int().min(0).max(2147483647),
   })).default([]),
@@ -53,6 +63,7 @@ export const signature = z.strictObject({
     .pipe(z.base64().min(1)).transform(value => Buffer.from(value, 'base64')),
 });
 
+export type EditEnquiry = z.output<typeof editEnquiry>;
 export type Enquiry = z.output<typeof enquiry>;
 export type Enrol = z.output<typeof enrol>;
 export type EditLearner = z.output<typeof editLearner>;

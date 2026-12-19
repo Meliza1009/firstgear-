@@ -9,7 +9,7 @@ import type { FieldIssue } from '../types'
  */
 export function applyServerErrors<T extends FieldValues>(error: unknown, setError: UseFormSetError<T>, fieldFor: (path: string) => string = (path) => path): boolean {
   const body = apiError(error)
-  if (body?.code !== 'VALIDATION' || !Array.isArray(body.details)) return false
+  if (!body || !['VALIDATION', 'VALIDATION_ERROR'].includes(body.code) || !Array.isArray(body.details)) return false
   let applied = false
   for (const issue of body.details as Partial<FieldIssue>[]) {
     if (!issue.path || !issue.message) continue

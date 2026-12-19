@@ -1,3 +1,4 @@
+import '../setup.js';
 import { expect, it } from 'vitest';
 import { db } from '../../src/app.js';
 import { notify } from '../../src/lib/notify.js';

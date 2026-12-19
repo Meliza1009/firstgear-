@@ -1,3 +1,4 @@
+import '../setup.js';
 import request from 'supertest';
 import { expect, it } from 'vitest';
 import { app } from '../../src/app.js';

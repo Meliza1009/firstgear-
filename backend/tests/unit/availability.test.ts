@@ -64,6 +64,28 @@ describe('U1 · Pune lesson slots', () => {
     expect(slots()).toEqual([]);
   });
 
+  it('offers a car for the whole final insured day and excludes it on the next Pune day', () => {
+    const data = schedule();
+    data.vehicles[0].insuranceExpiresOn = '2026-12-21';
+    expect(freeSlots(day, 45, 'car', false, data, day)).toContainEqual(at('19:15'));
+    data.vehicles[0].insuranceExpiresOn = '2026-12-20';
+    expect(freeSlots(day, 45, 'car', false, data, day)).toEqual([]);
+  });
+
+  it('applies travel margins to both resource reservations but not to the learner', () => {
+    const data = schedule();
+    data.instructors[0].blocks = [{ startsAt: at('06:45'), endsAt: at('08:00'), reservation: true }];
+    data.vehicles[0].blocks = [{ startsAt: at('09:00'), endsAt: at('09:45'), reservation: true }];
+    const pickup = () => freeSlots(day, 45, 'car', false, data, day, 15);
+    expect(pickup()).not.toContainEqual(at('08:00'));
+    expect(pickup()).not.toContainEqual(at('08:15'));
+    expect(pickup()).not.toContainEqual(at('09:45'));
+    expect(pickup()).toContainEqual(at('10:00'));
+    data.learnerBlocks = [{ startsAt: at('09:30'), endsAt: at('10:15') }];
+    expect(pickup()).not.toContainEqual(at('10:00'));
+    expect(pickup()).toContainEqual(at('10:15'));
+  });
+
   it('honours a finite vehicle reservation and an open breakdown', () => {
     const data = schedule();
     data.vehicles[0].blocks = [

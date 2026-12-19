@@ -5,7 +5,7 @@ import {
   bookingSchema, licenceSchema, moveSchema, outcomeSchema, reviewSchema, testTimeSchema,
 } from './schemas.js';
 import {
-  addLicence, addReview, bookOrMove, getLicence, listTracker, recordOutcome, testCars,
+  addLicence, addReview, bookOrMove, cancelTest, getLicence, listTracker, recordOutcome, testCars,
 } from './service.js';
 
 export function licensingRouter(deps: Pick<Core, 'db' | 'auth' | 'reservations'>): Router {
@@ -35,6 +35,11 @@ export function licensingRouter(deps: Pick<Core, 'db' | 'auth' | 'reservations'>
   router.post('/driving-tests/:id/move', staff, async (req, res) => {
     const { id } = idParams.parse(req.params);
     res.json(await bookOrMove(deps, currentUser(req), { ...moveSchema.parse(req.body), testId: id }));
+  });
+  router.delete('/driving-tests/:id', staff, async (req, res) => {
+    const { id } = idParams.parse(req.params);
+    await cancelTest(deps, id);
+    res.sendStatus(204);
   });
   router.post('/driving-tests/:id/outcome', staff, async (req, res) => {
     const { id } = idParams.parse(req.params);

@@ -1,5 +1,14 @@
 const IST = 'Asia/Kolkata'
 
+let offsetMs = 0
+
+/** Use the same optional demonstration clock as the API. */
+export function setSchoolOffset(seconds: unknown) {
+  offsetMs = typeof seconds === 'number' && Number.isFinite(seconds) ? seconds * 1000 : 0
+}
+
+export const schoolNow = () => new Date(Date.now() + offsetMs)
+
 const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0, maximumFractionDigits: 2 })
 const day = new Intl.DateTimeFormat('en-IN', { timeZone: IST, weekday: 'short', day: 'numeric', month: 'short' })
 const dayWithYear = new Intl.DateTimeFormat('en-IN', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' })
@@ -19,7 +28,7 @@ export const formatDayTime = (instant: string | Date) => `${formatDay(instant)},
 export const puneHour = (instant: string | Date) => Number(hour.format(new Date(instant)))
 
 /** The Pune calendar date of a moment, as 'YYYY-MM-DD'. */
-export const puneDate = (instant: string | Date = new Date()) => ymd.format(new Date(instant))
+export const puneDate = (instant: string | Date = schoolNow()) => ymd.format(new Date(instant))
 
 const utcNoon = (date: string) => {
   const [y, m, d] = date.split('-').map(Number)

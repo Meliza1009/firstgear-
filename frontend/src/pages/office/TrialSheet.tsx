@@ -1,7 +1,7 @@
 import { CalendarDots, CheckCircle, SlidersHorizontal } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { apiError, errorMessage } from '../../api/client'
-import { bookTrial, getTrialAvailability } from '../../api/scheduling'
+import { availabilityFor, bookTrial, slotConflict, type SlotConflict } from '../../api/scheduling'
 import { SlotPicker } from '../../components/SlotPicker'
 import { Alert, Button, CheckboxField, Sheet, TextField, useToast } from '../../components/ui'
 import { useLoad } from '../../hooks/useLoad'
@@ -21,20 +21,24 @@ export function TrialSheet({ enquiry, onClose, onBooked }: Props) {
   const [pickup, setPickup] = useState(enquiry.pickupAddress !== '')
   const [pickupAddress, setPickupAddress] = useState(enquiry.pickupAddress)
   const [selected, setSelected] = useState<string | null>(null)
-  const [alternatives, setAlternatives] = useState<string[]>([])
+  const [conflict, setConflict] = useState<SlotConflict | null>(null)
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
 
-  const availability = useLoad(() => getTrialAvailability({ vehicleType: enquiry.vehicleType, womanInstructor, date }), [enquiry.vehicleType, womanInstructor, date])
+  const availability = useLoad(
+    () => availabilityFor(date, { enquiryId: enquiry.id, vehicleType: enquiry.vehicleType, womanInstructor, pickup }),
+    [enquiry.id, enquiry.vehicleType, womanInstructor, pickup, date],
+  )
 
   function changeDate(next: string) {
     setDate(next)
+    setFormError(null)
     setSelected(null)
-    setAlternatives([])
+    setConflict(null)
   }
 
   async function confirm() {
-    if (!selected) return
+    if (!selected || saving) return
     if (pickup && !pickupAddress.trim()) {
       setFormError('Enter the pick-up address, or untick pick-up.')
       return
@@ -46,9 +50,9 @@ export function TrialSheet({ enquiry, onClose, onBooked }: Props) {
       toast.success(`Trial booked for ${formatDayTime(lesson.startsAt)} with ${lesson.instructorName} in ${lesson.vehicleLabel}`)
       onBooked()
     } catch (error) {
-      const body = apiError(error)
-      if (body?.code === 'SLOT_UNAVAILABLE') {
-        setAlternatives((body.details as { alternatives?: string[] } | undefined)?.alternatives ?? [])
+      const conflict = slotConflict(apiError(error))
+      if (conflict) {
+        setConflict(conflict)
         setSelected(null)
         availability.reload()
       } else {
@@ -67,6 +71,7 @@ export function TrialSheet({ enquiry, onClose, onBooked }: Props) {
       onClose={onClose}
       footer={
         <>
+          {formError && <Alert tone="danger" className="w-full">{formError}</Alert>}
           <p aria-live="polite" className="mr-auto flex w-full items-center gap-2 text-[15px] text-gray-600 sm:w-auto">
             {selected ? (
               <>
@@ -84,8 +89,7 @@ export function TrialSheet({ enquiry, onClose, onBooked }: Props) {
         </>
       }
     >
-      <div className="space-y-7">
-        {formError && <Alert tone="danger">{formError}</Alert>}
+      <fieldset disabled={saving} className="min-w-0 space-y-7">
         <section>
           <h3 className="mb-3 flex items-center gap-2 font-display text-lg font-semibold text-gray-950">
             <SlidersHorizontal className="size-[22px] text-brand-600" weight="duotone" aria-hidden />
@@ -97,11 +101,17 @@ export function TrialSheet({ enquiry, onClose, onBooked }: Props) {
               checked={womanInstructor}
               onChange={(event) => {
                 setWomanInstructor(event.target.checked)
-                setSelected(null)
-                setAlternatives([])
+                changeDate(date)
               }}
             />
-            <CheckboxField label="Pick up from home" checked={pickup} onChange={(event) => setPickup(event.target.checked)} />
+            <CheckboxField
+              label="Pick up from home"
+              checked={pickup}
+              onChange={(event) => {
+                setPickup(event.target.checked)
+                changeDate(date)
+              }}
+            />
           </div>
           {pickup && <TextField label="Pick-up address" className="mt-3" value={pickupAddress} onChange={(event) => setPickupAddress(event.target.value)} autoComplete="off" />}
         </section>
@@ -118,13 +128,14 @@ export function TrialSheet({ enquiry, onClose, onBooked }: Props) {
             error={availability.error}
             selected={selected}
             onSelect={(iso) => {
+              setFormError(null)
               setSelected(iso)
-              setAlternatives([])
+              setConflict(null)
             }}
-            alternatives={alternatives}
+            conflict={conflict}
           />
         </section>
-      </div>
+      </fieldset>
     </Sheet>
   )
 }

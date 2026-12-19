@@ -2,8 +2,8 @@ import type { Pool, PoolClient } from 'pg';
 import type { AuthUser, Core } from '../../app.js';
 import { clock } from '../../clock.js';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
-import { isoIst } from '../../lib/time.js';
-import type { EditLearner, Enquiry } from './schemas.js';
+import { addDays, isoIst, istDate } from '../../lib/time.js';
+import type { EditEnquiry, EditLearner, Enquiry } from './schemas.js';
 
 export type Admissions = Pick<Core, 'db' | 'auth' | 'password' | 'records' | 'invoice'>;
 
@@ -34,7 +34,7 @@ const enquirySelect = `SELECT e.id, e.learner_id AS "learnerId", e.source, e.sta
   e.has_learner_licence AS "hasLearnerLicence", e.wants_trial AS "wantsTrial",
   e.pickup_address AS "pickupAddress", e.pickup_time_note AS "pickupTimeNote",
   e.enquirer_name AS "enquirerName", e.enquirer_phone AS "enquirerPhone",
-  e.notes, e.created_at AS "createdAt", row_to_json(l) AS learner
+  e.notes, e.follow_up_on AS "followUpOn", e.created_at AS "createdAt", row_to_json(l) AS learner
   FROM enquiries e JOIN (SELECT ${learnerColumns} FROM learners) l ON l.id = e.learner_id`;
 
 function formatEnquiry(row: { createdAt: Date }) {
@@ -63,11 +63,11 @@ export function createEnquiry({ db }: Admissions, actor: AuthUser, input: Enquir
 
     const result = await client.query(`INSERT INTO enquiries
       (learner_id, source, vehicle_type, course_id, has_learner_licence, wants_trial,
-       pickup_address, pickup_time_note, enquirer_name, enquirer_phone, notes, created_by, created_at)
-      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
+       pickup_address, pickup_time_note, enquirer_name, enquirer_phone, notes, created_by, created_at, follow_up_on)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
     [learnerId, input.source, input.vehicleType, input.courseId, input.hasLearnerLicence,
       input.wantsTrial, input.pickupAddress ?? '', input.pickupTimeNote ?? '', input.enquirerName ?? '',
-      input.enquirerPhone ?? '', input.notes ?? '', actor.id, now]);
+      input.enquirerPhone ?? '', input.notes ?? '', actor.id, now, input.followUpOn ?? addDays(istDate(now), 1)]);
     const { rows } = await client.query(`${enquirySelect} WHERE e.id = $1`, [result.rows[0].id]);
     return formatEnquiry(rows[0]);
   });
@@ -75,7 +75,7 @@ export function createEnquiry({ db }: Admissions, actor: AuthUser, input: Enquir
 
 export async function listEnquiries({ db }: Admissions, status?: string) {
   const { rows } = await db.pool.query(`${enquirySelect}
-    WHERE ($1::text IS NULL OR e.status = $1) ORDER BY e.created_at, e.id`, [status]);
+    WHERE ($1::text IS NULL OR e.status = $1) ORDER BY e.follow_up_on NULLS LAST, e.created_at, e.id`, [status]);
   return rows.map(formatEnquiry);
 }
 
@@ -92,10 +92,15 @@ export async function lockEnquiry(client: PoolClient, id: number) {
   return rows[0];
 }
 
-export function closeEnquiry({ db }: Admissions, id: number, notes?: string) {
+export function editEnquiry({ db }: Admissions, id: number, input: EditEnquiry) {
   return db.withTransaction(async client => {
-    await lockEnquiry(client, id);
-    await client.query("UPDATE enquiries SET status = 'closed', notes = coalesce($2, notes) WHERE id = $1", [id, notes]);
+    const enquiry = await lockEnquiry(client, id);
+    if (enquiry.status === 'closed' && input.followUpOn) {
+      throw conflict('ENQUIRY_CLOSED', 'This enquiry is closed.');
+    }
+    await client.query(`UPDATE enquiries SET
+      status = coalesce($2, status), notes = coalesce($3, notes), follow_up_on = coalesce($4, follow_up_on)
+      WHERE id = $1`, [id, input.status, input.notes, input.followUpOn]);
     const { rows } = await client.query(`${enquirySelect} WHERE e.id = $1`, [id]);
     return formatEnquiry(rows[0]);
   });
@@ -104,7 +109,9 @@ export function closeEnquiry({ db }: Admissions, id: number, notes?: string) {
 export async function searchLearners({ db }: Admissions, query: string) {
   const { rows } = await db.pool.query(`SELECT id, learner_code AS "learnerCode", full_name AS "fullName", phone
     FROM learners WHERE strpos(lower(full_name), lower($1)) > 0 OR strpos(phone, $1) > 0
-      OR strpos(lower(learner_code), lower($1)) > 0 ORDER BY full_name, id LIMIT 20`, [query]);
+      OR strpos(lower(learner_code), lower($1)) > 0
+      OR ($2::text <> '' AND strpos(regexp_replace(phone, '[^0-9]', '', 'g'), $2) > 0)
+    ORDER BY full_name, id LIMIT 20`, [query, /^[+0-9 ]+$/.test(query) ? query.replace(/[^0-9]/g, '') : '']);
   return rows;
 }
 
@@ -122,7 +129,13 @@ export async function learnerProfile({ db, records }: Admissions, actor: AuthUse
       WHERE i.learner_id = $1)
     - (SELECT coalesce(sum(p.amount_paise), 0) FROM invoices i JOIN payments p ON i.id = p.invoice_id
       WHERE i.learner_id = $1) AS balance`, [id]);
-  return { ...profile, courses, balancePaise: Number(balance.rows[0].balance) };
+  const summary = { ...profile, courses, balancePaise: Number(balance.rows[0].balance) };
+  if (actor.role === 'learner') return summary;
+  const parents = await db.pool.query(`SELECT u.id AS "userId", u.full_name AS "fullName", u.email,
+    lp.pays_for_course AS "paysForCourse"
+    FROM learner_parents lp JOIN users u ON u.id = lp.parent_user_id
+    WHERE lp.learner_id = $1 AND u.role = 'parent' AND u.is_active ORDER BY u.full_name, u.id`, [id]);
+  return { ...summary, userId, parents: parents.rows };
 }
 
 export async function learnerHistory({ db, records }: Admissions, actor: AuthUser, id: number) {

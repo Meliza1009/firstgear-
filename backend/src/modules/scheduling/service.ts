@@ -8,7 +8,7 @@ import { HttpError, badRequest, conflict, forbidden, notFound } from '../../lib/
 import { addDays, instantFromIst, istDate } from '../../lib/time.js';
 import type { AuthUser } from '../../middleware/auth.js';
 import { invoiceWriters } from '../finance/writers.js';
-import { freeSlots, isLateCancellation, slotError, type VehicleType } from './availability.js';
+import { freeSlots, isLateCancellation, resourceHold, slotError, type VehicleType } from './availability.js';
 import { getLesson } from './calendar.js';
 import { clearLessonReminders, lessonNotice } from './notices.js';
 import {
@@ -17,7 +17,7 @@ import {
 } from './resources.js';
 import type { availabilityQuery, booking, trial } from './schemas.js';
 
-type Requirements = { vehicleType: VehicleType; minutes: number; womanInstructor: boolean; learnerId?: number };
+type Requirements = { vehicleType: VehicleType; minutes: number; womanInstructor: boolean; learnerId?: number; pickup?: boolean };
 type Enrolment = Requirements & {
   learnerId: number; courseId: number; pickupAddress: string; wantsPickup: boolean; includesPickup: boolean;
 };
@@ -42,25 +42,63 @@ function trialRequirements(vehicleType: VehicleType, womanInstructor = false): R
   return { vehicleType, minutes: vehicleType === 'car' ? 45 : 30, womanInstructor };
 }
 
+async function openEnquiry(id: number, client?: PoolClient) {
+  const { rows: [enquiry] } = await (client ?? pool).query<{
+    learner_id: number; vehicle_type: VehicleType; status: string; pickup_address: string;
+  }>(
+    'SELECT learner_id,vehicle_type,status,pickup_address FROM enquiries WHERE id=$1' + (client ? ' FOR UPDATE' : ''), [id],
+  );
+  if (!enquiry) throw notFound();
+  if (enquiry.status !== 'open') throw conflict('ENQUIRY_NOT_OPEN', 'This enquiry is no longer open.');
+  return enquiry;
+}
+
 async function starts(day: string, req: Requirements, movingId?: number) {
-  const { hours } = await schedulingRules(pool);
+  const { hours, pickupGap } = await schedulingRules(pool);
   const data = await slotData(pool, day, hours, req.learnerId, movingId);
-  return freeSlots(instantFromIst(day, 0), req.minutes, req.vehicleType, req.womanInstructor, data, clock.now());
+  return freeSlots(instantFromIst(day, 0), req.minutes, req.vehicleType, req.womanInstructor, data, clock.now(), req.pickup ? pickupGap : 0);
 }
 
 export async function availability(actor: AuthUser, input: z.infer<typeof availabilityQuery>) {
-  if (!input.enrolmentId && actor.role === 'learner') throw forbidden();
-  const req = input.enrolmentId ? await enrolment(actor, input.enrolmentId)
-    : trialRequirements(input.vehicleType!, input.womanInstructor);
-  return { date: input.date, minutes: req.minutes, slots: (await starts(input.date, req)).map(puneTimestamp) };
+  let req: Requirements;
+  if (input.lessonId) {
+    const lesson = await bookedLesson(actor, input.lessonId);
+    req = moveRequirements(lesson);
+  } else if (input.enrolmentId) {
+    const course = await enrolment(actor, input.enrolmentId);
+    req = { ...course, pickup: course.includesPickup && (input.pickup ?? course.wantsPickup) };
+  } else {
+    if (actor.role === 'learner') throw forbidden();
+    const enquiry = input.enquiryId ? await openEnquiry(input.enquiryId) : undefined;
+    req = { ...trialRequirements(enquiry?.vehicle_type ?? input.vehicleType!, input.womanInstructor),
+      learnerId: enquiry?.learner_id, pickup: input.pickup };
+  }
+  const slots = await starts(input.date, req, input.lessonId);
+  return { date: input.date, minutes: req.minutes, slots: slots.map(puneTimestamp) };
 }
 
-async function lockedLesson(client: PoolClient, actor: AuthUser, id: number) {
-  await client.query('SELECT FROM enrolments WHERE id=(SELECT enrolment_id FROM lessons WHERE id=$1) FOR UPDATE', [id]);
-  const { rows: [lesson] } = await client.query(
+interface BookedLesson {
+  learner_id: number;
+  vehicle_type: VehicleType;
+  instructor_id: number;
+  vehicle_id: number;
+  woman: boolean;
+  pickup: boolean;
+  pickup_address: string;
+  starts_at: Date;
+  ends_at: Date;
+  needs_reschedule: boolean;
+  status: string;
+}
+
+async function bookedLesson(actor: AuthUser, id: number, client?: PoolClient) {
+  if (client) {
+    await client.query('SELECT FROM enrolments WHERE id=(SELECT enrolment_id FROM lessons WHERE id=$1) FOR UPDATE', [id]);
+  }
+  const { rows: [lesson] } = await (client ?? pool).query<BookedLesson>(
     `SELECT l.*,v.vehicle_type,COALESCE(e.wants_woman_instructor,i.is_woman) AS woman
      FROM lessons l JOIN vehicles v ON v.id=l.vehicle_id JOIN instructors i ON i.id=l.instructor_id
-     LEFT JOIN enrolments e ON e.id=l.enrolment_id WHERE l.id=$1 FOR UPDATE OF l`, [id],
+     LEFT JOIN enrolments e ON e.id=l.enrolment_id WHERE l.id=$1` + (client ? ' FOR UPDATE OF l' : ''), [id],
   );
   if (!lesson) throw notFound();
   checkOwner(actor, lesson.learner_id);
@@ -86,15 +124,14 @@ async function lockRequest(client: PoolClient, actor: AuthUser, request: Request
       address: course.pickupAddress };
   }
   if (request.kind === 'trial') {
-    const { rows: [enquiry] } = await client.query(
-      'SELECT learner_id,vehicle_type,status,pickup_address FROM enquiries WHERE id=$1 FOR UPDATE', [request.id],
-    );
-    if (!enquiry) throw notFound();
-    if (enquiry.status !== 'open') throw conflict('ENQUIRY_NOT_OPEN', 'This enquiry is no longer open.');
+    const enquiry = await openEnquiry(request.id, client);
     return { ...trialRequirements(enquiry.vehicle_type, request.input.womanInstructor), learnerId: enquiry.learner_id,
       pickup: request.input.pickup ?? false, address: request.input.pickupAddress ?? enquiry.pickup_address };
   }
-  const lesson = await lockedLesson(client, actor, request.id);
+  return moveRequirements(await bookedLesson(actor, request.id, client));
+}
+
+function moveRequirements(lesson: BookedLesson): Assignment {
   return { learnerId: lesson.learner_id, vehicleType: lesson.vehicle_type, womanInstructor: lesson.woman,
     instructorId: lesson.instructor_id, vehicleId: lesson.vehicle_id, pickup: lesson.pickup, address: lesson.pickup_address,
     originalStart: lesson.starts_at, flagged: lesson.needs_reschedule,
@@ -143,12 +180,14 @@ async function saveLesson(client: PoolClient, actor: AuthUser, request: Request,
 }
 
 class SlotTaken extends Error {}
+class LearnerBusy extends Error {}
 
 async function schedule(actor: AuthUser, request: Request) {
   const { startsAt } = request.input;
   const day = istDate(startsAt);
   const movingId = request.kind === 'move' ? request.id : undefined;
   let requirements: Requirements | undefined;
+  let learnerBusy = false;
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
       return await withTransaction(async (client: PoolClient) => {
@@ -163,33 +202,40 @@ async function schedule(actor: AuthUser, request: Request) {
         if (assignment.originalStart && isLateCancellation(actor.role, assignment.originalStart, now, rules.lateHours, assignment.flagged)) {
           throw conflict('TOO_LATE_TO_MOVE', 'It is too late to move this lesson.');
         }
-        if (!free) throw new SlotTaken();
+        if (!free) throw new LearnerBusy();
+        const hold = resourceHold(period, assignment.pickup ? rules.pickupGap : 0);
         const extra = request.kind === 'course' && await billExtra(client, actor, request.input, assignment.course!, rules.pricePaise, now);
         if (movingId) await client.query('DELETE FROM reservations WHERE lesson_id=$1', [movingId]);
-        const instructorId = await pickInstructor(client, period, assignment.womanInstructor, rules.hours, assignment.instructorId);
+        const instructorId = await pickInstructor(client, period, assignment.womanInstructor, rules.hours, assignment.instructorId, hold);
         if (!instructorId) throw new SlotTaken();
         const vehicleId = await pickVehicle(client, { ...period, learnerId: assignment.learnerId,
-          vehicleType: assignment.vehicleType, preferredId: assignment.vehicleId });
+          vehicleType: assignment.vehicleType, preferredId: assignment.vehicleId }, hold);
         if (!vehicleId) throw new SlotTaken();
         const id = await saveLesson(client, actor, request, assignment, { instructorId, vehicleId, ...period }, extra, now);
         await client.query(
-          `INSERT INTO reservations(lesson_id,instructor_id,during) VALUES ($1,$2,tstzrange($3,$4,'[)'))`,
-          [id, instructorId, startsAt, period.endsAt],
+          `INSERT INTO reservations(lesson_id,instructor_id,learner_id,during) VALUES
+             ($1,$2,NULL,tstzrange($3,$4,'[)')),
+             ($1,NULL,$5,tstzrange($6,$7,'[)'))`,
+          [id, instructorId, hold.startsAt, hold.endsAt, assignment.learnerId, startsAt, period.endsAt],
         );
-        await reserveVehicle(client, vehicleId, period, { lessonId: id });
+        await reserveVehicle(client, vehicleId, hold, { lessonId: id });
         await lessonNotice(client, id, movingId ? 'moved' : 'booked', assignment.instructorId);
         return getLesson(client, id);
       });
     } catch (error) {
+      if (error instanceof LearnerBusy) {
+        learnerBusy = true;
+        break;
+      }
       if (!requirements || (!(error instanceof SlotTaken) && !exclusionConflict(error))) throw error;
       if (attempt < 3) await delay(50 + Math.floor(Math.random() * 101));
     }
   }
   const options = (await starts(day, requirements!, movingId)).filter(t => t >= startsAt);
   if (options.length < 5) options.push(...await starts(addDays(day, 1), requirements!, movingId));
-  throw conflict('SLOT_UNAVAILABLE', 'That time has just been taken.', {
-    alternatives: options.slice(0, 5).map(puneTimestamp),
-  });
+  const details = { alternatives: options.slice(0, 5).map(puneTimestamp) };
+  if (learnerBusy) throw conflict('LEARNER_BUSY', 'The learner already has a booking at that time.', details);
+  throw conflict('SLOT_UNAVAILABLE', 'That time has just been taken.', details);
 }
 
 export function bookLesson(actor: AuthUser, input: z.infer<typeof booking>) {
@@ -206,7 +252,7 @@ export function moveLesson(actor: AuthUser, id: number, startsAt: Date) {
 
 export function cancelLesson(actor: AuthUser, id: number) {
   return withTransaction(async (client: PoolClient) => {
-    const lesson = await lockedLesson(client, actor, id);
+    const lesson = await bookedLesson(actor, id, client);
     const { lateHours } = await schedulingRules(client);
     const now = clock.now();
     const counted = isLateCancellation(actor.role, lesson.starts_at, now, lateHours, lesson.needs_reschedule);

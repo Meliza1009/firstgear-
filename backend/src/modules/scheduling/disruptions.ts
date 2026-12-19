@@ -14,6 +14,8 @@ type Resource = 'vehicle' | 'instructor';
 type Block = { id: number; startsAt: Date; endsAt: Date | null };
 type Event = { id: number; enrolmentId: number | null; test: boolean };
 type Booking = Period & {
+  holdStart: Date;
+  holdEnd: Date;
   learnerId: number;
   learnerName: string;
   learnerPhone: string;
@@ -25,9 +27,9 @@ type Booking = Period & {
   woman: boolean;
 };
 
-async function notifyOffice(client: PoolClient, kind: string, title: string, body: string) {
+async function notifyOffice(client: PoolClient, kind: string, title: string, body: string, link?: string, dedupeKey?: string) {
   const { rows } = await client.query("SELECT id FROM users WHERE is_active AND role IN ('office','owner')");
-  for (const { id } of rows) await notify(client, { userId: id, kind, title, body });
+  for (const { id } of rows) await notify(client, { userId: id, kind, title, body, link, dedupeKey });
 }
 
 function timestamps<T extends Block>(block: T) {
@@ -56,11 +58,12 @@ async function vehicleBlock(actor: AuthUser, vehicleId: number, kind: 'breakdown
        VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING ${vehicleFields}`,
       [vehicleId, kind, window?.startsAt ?? now, window?.endsAt ?? null, note, actor.id, now]);
     if (kind === 'breakdown') {
-      await notifyOffice(client, 'breakdown', 'Vehicle breakdown', `${vehicle.label} is out of service. ${note}`.trim());
+      await notifyOffice(client, 'breakdown', 'Vehicle breakdown', `${vehicle.label} is out of service. ${note}`.trim(),
+        `/office/fleet/${vehicleId}`);
     }
     return entry;
   });
-  return { unavailability: timestamps(block), ...await recover('vehicle', vehicleId, block) };
+  return { unavailability: timestamps(block), ...await recover('vehicle', vehicleId, block, actor.role === 'instructor') };
 }
 
 export function reportBreakdown(actor: AuthUser, vehicleId: number, input: { note?: string }) {
@@ -87,7 +90,7 @@ export async function reportAbsence(actor: AuthUser, instructorId: number, input
 
 // Commit the block before examining its bookings. Each affected booking can then
 // be moved or cancelled independently while earlier ones are being processed.
-async function recover(resource: Resource, resourceId: number, block: Block) {
+async function recover(resource: Resource, resourceId: number, block: Block, alertOffice = false) {
   const { rows } = await pool.query<Event>(
     `SELECT id, enrolment_id AS "enrolmentId", false AS test, starts_at
        FROM lessons WHERE status='booked' AND ${resource}_id=$1
@@ -102,7 +105,7 @@ async function recover(resource: Resource, resourceId: number, block: Block) {
   const needsReschedule = [];
   for (const event of rows) {
     const attempt = (canSwap: boolean) => withTransaction((client: PoolClient) =>
-      recoverOne(client, event, resource, resourceId, block.id, canSwap));
+      recoverOne(client, event, resource, resourceId, block.id, canSwap, alertOffice));
     const result = await attempt(true).catch((error: unknown) => {
       if (!exclusionConflict(error)) throw error;
       // The losing swap was rolled back. Re-lock and flag only if still affected.
@@ -123,11 +126,13 @@ async function lockBooking(client: PoolClient, event: Event, resource: Resource,
   // possible woman-instructor requirement. Preserve it on substitution.
   const { rows: [booking] } = await client.query<Booking>(
     `SELECT b.starts_at AS "startsAt", b.ends_at AS "endsAt", b.learner_id AS "learnerId",
+            lower(r.during) AS "holdStart", upper(r.during) AS "holdEnd",
             l.user_id AS "learnerUserId", l.full_name AS "learnerName", l.phone AS "learnerPhone",
             v.vehicle_type AS "vehicleType", v.label AS "vehicleLabel",
             u.full_name AS "instructorName", u.id AS "instructorUserId",
             coalesce(e.wants_woman_instructor, i.is_woman, false) AS woman
        FROM ${event.test ? 'driving_tests' : 'lessons'} b
+       JOIN reservations r ON r.${event.test ? 'driving_test_id' : 'lesson_id'}=b.id AND r.${resource}_id=$2
        JOIN learners l ON l.id=b.learner_id
        JOIN vehicles v ON v.id=b.vehicle_id
        LEFT JOIN enrolments e ON e.id=b.enrolment_id
@@ -139,7 +144,7 @@ async function lockBooking(client: PoolClient, event: Event, resource: Resource,
 }
 
 async function recoverOne(client: PoolClient, event: Event, resource: Resource, resourceId: number,
-  blockId: number, canSwap: boolean) {
+  blockId: number, canSwap: boolean, alertOffice: boolean) {
   const b = await lockBooking(client, event, resource, resourceId);
   if (!b) return;
   const vehicle = resource === 'vehicle';
@@ -156,9 +161,11 @@ async function recoverOne(client: PoolClient, event: Event, resource: Resource, 
   };
   const appointment = `${event.test ? 'Driving test' : 'Lesson'} on ${contact.startsAt.slice(0, 10)} at ${contact.startsAt.slice(11, 16)}`;
   const from = vehicle ? b.vehicleLabel : b.instructorName;
+  // Preserve the hold that was booked, even if the configured travel gap has changed.
+  const hold = { startsAt: b.holdStart, endsAt: b.holdEnd };
   const replacement = canSwap && (vehicle
-    ? await pickVehicle(client, b)
-    : await pickInstructor(client, b, b.woman, (await schedulingRules(client)).hours));
+    ? await pickVehicle(client, b, hold)
+    : await pickInstructor(client, b, b.woman, (await schedulingRules(client)).hours, undefined, hold));
 
   async function flag(reason: string, unavailable: string) {
     if (!event.test) await clearLessonReminders(client, event.id);
@@ -166,7 +173,9 @@ async function recoverOne(client: PoolClient, event: Event, resource: Resource, 
       await notify(client, { userId: b.learnerUserId, kind: 'reschedule', title: 'Please choose another time',
         body: `${appointment} needs to move because ${unavailable} is unavailable.` });
     }
-    await notifyOffice(client, 'reschedule', 'Please contact the learner', `${appointment} for ${b.learnerName}. ${reason}.`);
+    await notifyOffice(client, 'reschedule', 'Please contact the learner',
+      `${appointment} for ${b.learnerName} (${b.learnerPhone}). ${reason}.`,
+      vehicle ? `/office/fleet/${resourceId}` : '/office');
     return { ...contact, reason };
   }
 
@@ -195,6 +204,11 @@ async function recoverOne(client: PoolClient, event: Event, resource: Resource, 
   const body = `${appointment} changed from ${from} to ${next.label}. The time is unchanged.`;
   for (const userId of [b.learnerUserId, b.instructorUserId, next.id]) {
     if (userId) await notify(client, { userId, kind: 'reassigned', title: 'Booking updated', body });
+  }
+  if (alertOffice) {
+    // The desk needs the same contacts as the instructor who reported the breakdown.
+    await notifyOffice(client, 'vehicle_moved', `${b.learnerName} · ${b.learnerPhone}`, body,
+      `/office/fleet/${resourceId}`, `breakdown:${blockId}:${event.test ? 'test' : 'lesson'}:${event.id}`);
   }
   return { ...contact, from, to: next.label };
 }
@@ -247,5 +261,20 @@ export async function deleteAbsence(instructorId: number, absenceId: number) {
       [absenceId, instructorId]);
     if (!result.rowCount) throw notFound();
     await clearFlags(client, 'instructor', instructorId, now);
+  });
+}
+
+export async function deleteGarage(id: number) {
+  await withTransaction(async client => {
+    const vehicle = await client.query(
+      "SELECT vehicle_id FROM vehicle_unavailability WHERE id=$1 AND kind='garage'", [id]);
+    if (!vehicle.rowCount) throw notFound();
+    const vehicleId: number = vehicle.rows[0].vehicle_id;
+    const now = clock.now();
+    await lockFuture(client, 'vehicle', vehicleId, now);
+    const result = await client.query(
+      "DELETE FROM vehicle_unavailability WHERE id=$1 AND kind='garage' AND starts_at > $2", [id, now]);
+    if (!result.rowCount) throw conflict('ALREADY_STARTED', 'This garage visit has already started.');
+    await clearFlags(client, 'vehicle', vehicleId, now);
   });
 }

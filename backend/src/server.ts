@@ -9,7 +9,7 @@ async function start() {
   const jobs = await loadModule<{ startReminderWorker(): () => void }>(
     './modules/notifications/jobs', ['startReminderWorker'],
   );
-  const server = app.listen(config.port);
+  const server = app.listen(config.port, config.isProduction ? '0.0.0.0' : '127.0.0.1');
   server.once('error', () => {
     console.error('Unable to listen on the configured API port.');
     process.exitCode = 1;

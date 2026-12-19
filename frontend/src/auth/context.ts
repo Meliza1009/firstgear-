@@ -4,7 +4,7 @@ import type { User } from '../types'
 export interface AuthState {
   user: User | null
   ready: boolean
-  signIn: (email: string, password: string) => Promise<User>
+  signIn: (email: string, password: string, demo?: boolean) => Promise<User>
   signOut: () => void
 }
 

@@ -1,84 +1,118 @@
 # FirstGear
 
-Driving school management in Pune, from first enquiry to the driving test. React 19 and Express 5 share one PostgreSQL 18 database. Use Node 22.12 or later in the 22.x line.
+![FirstGear](frontend/public/firstgear.svg)
 
-## Run locally
+FirstGear runs a driving school in Pune. Office staff can take an enquiry, book a trial, enrol the learner and collect fees. Instructors record lessons and skills. Learners manage their bookings, documents and licence dates. Parents can follow linked learners, and owners can check school finances and vehicle costs.
 
-Run commands from the repository root. Copy `.env.example` to `.env` once. Set a private `JWT_SECRET`, a separate `DEMO_PASSWORD` and your database URLs. Keep credentials and uploaded files out of logs and Git.
+**[Open the local app](http://127.0.0.1:5173/) · [Check API health](http://127.0.0.1:4000/health) · [Set up a fresh checkout](#set-up-a-fresh-checkout)**
+
+## Sign in to a seeded school
+
+Select a role on the sign-in screen to fill in its email, or enter one from the table. Use the initial password set in `DEMO_PASSWORD` **when the database was seeded**. Changing the environment variable later does not change existing passwords. Open the account menu to change your own password or sign out.
+
+| Role | Seeded email | Where to start |
+| --- | --- | --- |
+| Owner | `owner@firstgear.demo` | Dashboard, reports, pricing, school hours and staff management |
+| Office | `office@firstgear.demo` | Day schedule, enquiries, learners, instructors, licences, fleet and bills |
+| Instructor | `instructor1@firstgear.demo` | My day, attendance, skill ratings, learner progress and breakdowns |
+| Learner | `learner@firstgear.demo` | Next lesson, bookings, progress, practice tests and the unsigned form under **More** |
+| Parent | `parent@firstgear.demo` | Read-only progress for Ananya Patil and her bills as a paying parent |
+
+The owner can also use the office screens. A parent sees bills only for a linked learner whose course they pay for. For two roles at once, use separate browser profiles or a private window. Tabs in one profile share a sign-in.
+
+## Try the workflows
+
+The seed uses fictional records and the school’s current date in **Asia/Kolkata**. Changes to the database persist after a refresh. The examples below describe a fresh seed.
+
+| Workflow | What to try |
+| --- | --- |
+| Enquiry and enrolment | In **Enquiries**, check Kabir Singh’s overdue follow-up, book Dev Nair’s trial, or open **Trial booked** and enrol Riya Kapoor. New learner and parent passwords appear once. Save them before leaving the confirmation screen. |
+| Lessons and progress | Ananya starts with 11 of 20 lessons used. Open her 9:45 am lesson as Instructor 1 after its start time. Record the minutes, ratings and note, then check the updated count as her parent. |
+| Booking conflict | Open the same free time for two learners in separate browser sessions. If the last slot goes, the second booking keeps the selected day and offers alternatives. Pick-up bookings reserve extra travel time for the instructor and vehicle. |
+| Documents and practice | As the learner, open **More → Documents and form**. Upload a JPEG, PNG or PDF up to 2 MB, then draw and confirm the signature. Take a practice test and revisit the results after refreshing. Seeded attachments are labelled training samples. |
+| Licence and review | In **Licences**, check Neha Kulkarni’s earliest test date. Her licence is 29 days old on seed day. Compare test cars by practice time and availability. Sign in as `learner16@firstgear.demo` to review a passed course. |
+| Fleet disruption | Report a breakdown for Car 7. In **Fleet**, check which lessons moved and which need a new time. The day schedule also shows instructor absences, test vehicles and garage visits. |
+| Billing and reports | In **Bills → Who owes**, find Rohan More’s ₹5,250 balance. Record a payment, print the bill and check the owner’s collections and outstanding balance. The dashboard supports today, week and month, CSV export and printing. |
+
+Payments record money received by the school. FirstGear does not process card or UPI transfers. Licence results and enquiries received by WhatsApp are entered by staff. Practice questions are examples for the school.
+
+## Set up a fresh checkout
+
+Use **Node.js 22.12 or later in the 22.x series**, npm and **PostgreSQL 18** with the `btree_gist` extension available. Run the commands from the repository root. Preserve any existing local environment files.
+
+### 1. Install dependencies and configure the application
 
 ```sh
 npm ci --prefix backend
 npm ci --prefix frontend
+test -f .env || cp .env.example .env
+test -f frontend/.env.local || cp frontend/.env.example frontend/.env.local
 ```
 
-For the integrated app, provision separate local databases named `firstgear` and `firstgear_test`. After the database scripts and migrations merge, run the following against the development database.
+Create an empty development database and a **separate disposable test database**. The example below assumes the PostgreSQL login role `firstgear` already exists and the current PostgreSQL administrator can create databases.
+
+```sh
+createdb --owner=firstgear firstgear
+createdb --owner=firstgear firstgear_test
+```
+
+Set these values in the root `.env` file. See the [backend environment template](.env.example) for the full list.
+
+| Variable | Local configuration |
+| --- | --- |
+| `DATABASE_URL` | PostgreSQL connection string for `firstgear`, using your actual host, port, role and password |
+| `TEST_DATABASE_URL` | Local connection string ending in `/firstgear_test`. The tests recreate its public schema. |
+| `JWT_SECRET` | A private random value, distinct from the demo password |
+| `DEMO_PASSWORD` | Initial password for the seeded users |
+| `PORT` | `4000` |
+| `FRONTEND_URL` | `http://127.0.0.1:5173`. To allow both local hostnames, use `http://127.0.0.1:5173,http://localhost:5173`. |
+| `DATABASE_SSL` | `false` for a local PostgreSQL server |
+| `SMTP_HOST` | Leave empty for in-app notices only. Configure the other SMTP variables to send reminder emails. |
+
+For a database-backed development session, use these values in `frontend/.env.local` using the [frontend template](frontend/.env.example). Vite exposes `VITE_` values to the browser. Keep passwords and tokens out of this file.
+
+```dotenv
+VITE_API_URL=http://127.0.0.1:4000/api
+VITE_SAMPLE_DATA=false
+VITE_SEEDED_ACCOUNTS=true
+```
+
+The seeded account buttons only fill in emails during development. For an optional in-memory UI preview, set `VITE_SAMPLE_DATA=true` and use **Try a demo account**. Those sessions show a **Sample** badge and lose changes on reload. A failed database request never silently switches to sample data. Restart Vite after changing the environment.
+
+### 2. Migrate and seed
 
 ```sh
 npm run migrate --prefix backend
 npm run seed --prefix backend
 ```
 
-Start each server in its own terminal. The development API can also serve health before the database module is available.
+The migration runner applies pending files in [database/migrations](database/migrations). The [seed](backend/src/db/seed.ts) runs in a transaction and skips a database that already has users. A fresh seed contains 30 users, 22 learner records, 10 instructors, 18 vehicles, 105 lessons, 40 practice questions and 19 invoices. Some learners are still at the enquiry stage.
+
+For a repeatable rehearsal, use the following **instead of the normal seed** on an empty database. The clock starts at the requested moment and continues advancing. Restart the API after setting the clock.
+
+```sh
+npm run seed --prefix backend -- --demo-now=2026-12-21T06:10:00+05:30
+```
+
+For that rehearsal, the 7 am booking race and fleet inspection fall on the first day. With a normal seed at or after 7 am, they fall on the following day. The [expected report totals](backend/src/db/seeds/expected.ts) apply to the Monday rehearsal before any edits.
+
+**Resetting deletes school data.** Use a fresh database for another demo. The seed refuses `--reset` unless `ALLOW_SEED_RESET=true` is also set. Keep that flag off for any database you want to preserve.
+
+### 3. Start both servers
+
+In one terminal, run the API.
 
 ```sh
 npm run dev --prefix backend
-npm run dev --prefix frontend
 ```
 
-Check [API health](http://localhost:4000/health) for `{"status":"ok"}`. Open [the site](http://localhost:5173). The local API base URL is `http://localhost:4000/api`. Use `frontend/.env.local` for a Vite override. API CORS allows the origin in `FRONTEND_URL`.
+In another terminal, run the frontend.
 
-## Branch integration
-
-The [core contracts](backend/src/app.ts) define the proposed interfaces for unmerged exports. Missing modules leave their routes unmounted in development. Production startup fails if a required module or export is missing. There are no substitute accounts, bookings or invoices in the application.
-
-| Owner | Required exports and behavior |
-| --- | --- |
-| Database | `src/db/pool.ts` exports `pool` and `withTransaction(fn)`. A transaction supplies one pg client and rolls back on throw. Read DATE as YYYY-MM-DD, BIGINT as number and TIMESTAMPTZ as Date. Use the [shared database configuration](backend/src/config.ts). |
-| Database | `src/db/records.ts` exports `lessonCounts(client, enrolmentId)` and `learnerHistory(client, learnerId)`. Accept a pool or client. Return counts with `entitled, counted, left, bookable` and newest-first history with `at, type, text`. |
-| Database | `src/modules/finance/invoice.ts` exports `createEnrolmentInvoice(client, input)`. The input has `learnerId, enrolmentId, courseId, lessonsPurchased, governmentFees, createdBy, now`. Write the bill on that client and return `id, invoiceNo, totalPaise`. The 18% inclusive tax rate is a **sample**. Government fees are separate. Supply migrations, seeds and `reportsRouter`. |
-| Operations | `src/middleware/auth.ts` exports `authenticate, requireRole, currentUser`. Re-read the active user. `src/lib/password.ts` exports `hashPassword(password)` and `temporaryPassword()`. Mount login and protected account routes in `authRouter`. |
-| Operations | Export `schedulingRouter` including the single trial endpoint, `fleetRouter` and `financeRouter`. Deny parents access to bills. Each router lives in `src/modules/<name>/routes.ts`, uses full paths without the API prefix and is mounted once. |
-| Operations | `src/modules/scheduling/reservations.ts` exports `rankTestCars(client, {learnerId, vehicleType, startsAt, endsAt, excludeTestId?})` with `vehicleId, label, practiceMinutes, free` and `replaceTestReservations(client, {testId, learnerId, vehicleId, startsAt, endsAt})`. Count completed practice minutes. Ignore the moving test's own hold. Apply the shared availability rules and propagate exclusion errors. A course without a school car passes a null vehicle ID. |
-| Operations | Only `server.ts` starts `src/modules/notifications/jobs.ts` via `startReminderWorker()`, which returns a stop function. Call [notify](backend/src/lib/notify.ts) as `notify(client, {userId, kind, title, body, link?, dedupeKey?})` within the caller's transaction. |
-| Operations | Provide test setup and `backend/tests/helpers.ts` with `api(), resetDatabase(), closeDatabase(), createUser(role)`. Return a user ID, email and bearer header value in `auth`. Use an empty migrated schema on reset. |
-| Frontend | Supply the login, office, learner, parent, instructor and report pages. Review the payload examples below, including the destination links `/learner/licence` and `/learner/review?enrolmentId=9`. |
-
-## Frontend handoff
-
-Prefix paths below with `/api`. Send `Authorization: Bearer <token>` after login. Dates are Pune calendar days. Timestamps include an offset. Money is integer paise. These are abbreviated examples with fictional data.
-
-| Screen | Request | Example response |
-| --- | --- | --- |
-| Course selection | `GET /courses` | `[{"id":3,"name":"Car + Licence","pricePaise":1050000,"lessonsIncluded":20,"lessonMinutes":45,"includesPickup":true}]` |
-| Settings | `GET /settings` | `{"quiz_ready_percent":80,"test_block_minutes":120}` |
-| Skills | `GET /skills?vehicleType=car` | `[{"id":2,"vehicleType":"car","name":"Parking","sortOrder":2}]` |
-| Instructor list | `GET /instructors` | `[{"id":3,"fullName":"Demo Instructor","isWoman":true,"worksMorning":true,"worksEvening":false,"absentNow":false}]` Only owners get `hourlyRatePaise`. |
-| Enquiry | `POST /enquiries` | `{"id":8,"status":"open","learnerId":12,"learner":{"id":12,"learnerCode":"FG-00012","fullName":"Demo Learner"}}` |
-| Search and history | `GET /learners?q=FG-00012` | `[{"id":12,"learnerCode":"FG-00012","fullName":"Demo Learner","phone":"0000000012"}]` Only office and owner may open `/learners/12/history`. |
-| Enrol | `POST /enquiries/8/enrol` | `{"enrolment":{"id":9,"learnerId":12},"invoice":{"id":13,"invoiceNo":"INV-000013","totalPaise":1050000},"learnerLogin":{"email":"learner@example.test","temporaryPassword":"<shown once>"}}` |
-| Documents | `POST /learners/12/files?kind=id_proof&filename=proof.pdf` | `{"id":6,"kind":"id_proof","filename":"proof.pdf","sizeBytes":1420}` Send raw JPEG, PNG or PDF up to 2 MB. The query filename takes precedence over the brief's `X-Filename` header. |
-| Signature | `GET /enrolments/9` then `POST /enrolments/9/sign` | Display the saved `formText` unchanged. Initially `signedAt` is null. Submit base64 `signaturePng` once. The response is `{"signedAt":"2026-12-21T07:00:00+05:30"}`. |
-| Attendance | `POST /enrolments/9/sessions` | `{"id":2,"enrolmentId":9,"kind":"simulator","attendedOn":"2026-12-21"}` |
-| Lesson and progress | `GET /learners/12/progress` | `{"lessons":{"entitled":20,"counted":11,"left":9},"skills":[{"skillId":2,"name":"Parking","latestRating":1,"ratedOn":"2026-12-21","timesPractised":3}],"notes":[]}` An unpractised skill has a null rating. |
-| Parent | `GET /parent/learners` | `[{"id":12,"fullName":"Demo Learner","learnerCode":"FG-00012"}]` Open only linked progress. |
-| Quiz | `POST /quiz-attempts` | `{"score":8,"total":10,"results":[{"questionId":2,"chosen":1,"correctOption":1}]}` The question list omits answers. |
-| Readiness | `GET /readiness?from=2026-12-21&to=2026-12-27` | `[{"learner":{"id":12},"llTestOn":"2026-12-22","attempts":1,"latestPercent":80,"status":"ready"}]` Other states are `not_ready` and `not_assessed`. |
-| Licence | `GET /learners/12/licence` | `{"enrolmentId":9,"stage":"Eligible for test","earliestTestOn":"2026-12-21","expiresOn":"2027-05-21","flags":[],"test":null}` |
-| Test booking | `POST /driving-tests` | `{"id":41,"enrolmentId":9,"vehicleId":4,"attemptNo":1,"outcome":"scheduled","startsAt":"2026-12-21T07:00:00+05:30","endsAt":"2026-12-21T09:00:00+05:30"}` |
-| Outcome | `POST /driving-tests/41/outcome` | `{"test":{"id":41,"outcome":"failed"},"next":{"earliestRetestOn":"2026-12-22","licenceExpiresOn":"2027-05-21"}}` A pass returns `next: null` and permits one review. |
-| Inbox | `GET /notifications` | `{"unread":1,"items":[{"id":8,"kind":"test_booked","readAt":null}]}` The count covers the whole inbox. The list shows up to 50. |
-
-Display credentials only at creation. `parentLogin` has the same fields and appears only when a new parent is created. A returning learner has `learnerLogin: null`. The form is a snapshot of learner name and code, course, lesson count, vehicle and duration. The tracker selects the newest active qualifying enrolment per learner, then the most recent completed one.
-
-Map validation errors to fields using `details[].path`. For a 409, use the error code and the accompanying details. Never display another learner's details as the cause of a conflict.
-
-```json
-{"error":"Check the highlighted fields.","code":"VALIDATION_ERROR","details":[{"path":"learner.phone","message":"Enter a phone number."}]}
+```sh
+npm run dev --prefix frontend -- --host 127.0.0.1 --port 5173 --strictPort
 ```
 
-```json
-{"error":"That car is unavailable. Choose another car or time.","code":"VEHICLE_UNAVAILABLE","details":{"alternatives":[{"vehicleId":4,"label":"Car 4","practiceMinutes":65,"free":false},{"vehicleId":3,"label":"Car 3","practiceMinutes":45,"free":true}]}}
-```
+Open [FirstGear](http://127.0.0.1:5173/). The [health endpoint](http://127.0.0.1:4000/health) should return `{"status":"ok"}`. Sign in and open **Today** or **Dashboard** to verify the database connection too.
 
 ## Verification
 
@@ -89,39 +123,26 @@ npm run build --prefix backend
 npm run build --prefix frontend
 ```
 
-Use a disposable local `firstgear_test` in `TEST_DATABASE_URL`. The shared helper resets that database before each API case. Keep the development and demonstration databases separate. The integration suites skip when the test URL, pool or shared helpers are missing. Trial and report checks also require their routers. After merging, rerun all four commands and check the skip count.
+The backend uses Vitest and Supertest. The database reset helper accepts only a local `firstgear_test` database. The integrated run passed **106 tests across 23 files**, with no skips. Browser checks covered 32 signed-in page and role combinations at 360, 1024 and 1440 pixels. Touch signing was tested with browser emulation. Physical-phone testing and hosted cold starts remain unverified.
 
-### Checkpoint results on the core branch
+## Project structure
 
-| Check | Evidence and remaining work |
+| Path | Purpose |
 | --- | --- |
-| Foundation | Backend type check, both builds, health, CORS and U5 passed on Node 22.20.0. The local frontend returned HTML for the root and `/office/enquiries`. Both display the placeholder. Login and booking returned 404 without the other modules. |
-| Admissions | Isolated PostgreSQL checks exercised enquiries, name/phone/code search, rollback on duplicate email, one enrolment, file replacement, byte download, size and type limits, access and signing. A2 still needs a real trial and bill. A3 and A4 still need signed-in runs. |
-| Training and notices | U7 passed. Isolated checks exercised A10 and A11 rules, simulator limits, read ownership, deduplication and the latest 50 notices. The full runs require real users and lesson counts. |
-| Licences | Isolated checks covered generated day 29/30 boundaries, expiry, moves, a simulated reservation conflict, separate failed and passed attempts, notices and reviews. A12–A14 still require the merged reservation code and the first-try report. |
-| Integrated run | 19 automated checks passed and 14 were skipped. No merged end-to-end rehearsal or Render M5 result yet. |
+| [frontend/src/App.tsx](frontend/src/App.tsx) | React routes and role guards |
+| [frontend/src/pages](frontend/src/pages) | Staff, instructor, learner, parent, owner and account screens |
+| [frontend/src/api](frontend/src/api) | Typed API calls, authentication and optional sample sessions |
+| [backend/src/app.ts](backend/src/app.ts) | Express application and router registration |
+| [backend/src/modules](backend/src/modules) | Admissions, scheduling, licensing, training, fleet, billing, reports and notices |
+| [backend/src/db](backend/src/db) | PostgreSQL pool, migration runner, records and seed scenarios |
+| [backend/tests](backend/tests) | API integration tests and unit tests |
 
-Two isolated runs each exercised 86 HTTP requests and four uploads with Supertest against PostgreSQL 18.7. The disposable database used the five reference SQL blocks from [the database roadmap](docs/roadmap/DATABASE.md). Test inputs stood in for authentication, password generation, invoice creation, record helpers and vehicle reservations. These exercises did not verify login, invoice maths, actual availability, double booking across users or the owner report. Merged migrations take precedence.
+API routes use the `/api` prefix except for `/health`. Authenticated requests include `Authorization: Bearer <token>`. Amounts are integer paise. Calendar dates use Pune time, and timestamps include an offset. Validation errors carry `details[].path` so forms can identify the affected fields. The inbox polls every 15 seconds.
 
-In a separate two-connection check, simultaneous submissions for the same enquiry, signature, last simulator place, lesson, test booking, test outcome and review each returned one success and one 409. Repeat the real two-learner Car 4 race once scheduling merges.
+For implementation details, see the [team roadmap](docs/roadmap/00_START_HERE.md), [frontend](docs/roadmap/FRONTEND.md), [core API](docs/roadmap/BACKEND_1.md), [operations](docs/roadmap/BACKEND_2.md) and [database](docs/roadmap/DATABASE.md) notes.
 
-## Deployment and rehearsal
+## Deployment
 
-1. Use [the Render blueprint](render.yaml) from the repository root after merging the database, API and site. Keep the database and services in the same region. Set `DEMO_PASSWORD` privately. Migrate before startup and seed only an empty database. Leave SMTP unset for in-app reminders.
-2. Confirm both assigned URLs. The API's `FRONTEND_URL` must match the static origin. The site's `VITE_API_URL` must be the API origin with `/api`. Rebuild after a URL change.
-3. Check health, load `/office/enquiries` directly, sign in, book a lesson and inspect the migration log after restarting. For M5 stop polling, wait 15 idle minutes and time the first request. Repeat the four checks and record the result.
-4. Coordinate a disposable demo reseed with the database owner. Use the [demo clock instructions](docs/roadmap/00_START_HERE.md) and restart the API to read the new offset. Do not reset a live database.
-5. Time two complete local rehearsals. Enrol and sign, compete for a slot, handle a breakdown, complete a lesson, check parent progress, record the test result, settle the bill and verify the report. Keep a local seeded copy ready. WhatsApp enquiries, payments and RTO results are manual.
+[render.yaml](render.yaml) defines the API, static site and PostgreSQL database. Set the API’s `FRONTEND_URL` to the actual site origin and the frontend’s `VITE_API_URL` to the API URL ending in `/api`. Rebuild the site after a URL change. The blueprint enables demo seeding by default. Set `SEED_DEMO_DATA=false` for a non-demo deployment. For a demo, set `DEMO_PASSWORD` privately.
 
-## Who builds what
-
-Each person builds and commits their own lane.
-
-| Lane | Roadmap |
-|---|---|
-| Frontend | [docs/roadmap/FRONTEND.md](docs/roadmap/FRONTEND.md) |
-| Backend 1: foundation, admissions, training, licensing | [docs/roadmap/BACKEND_1.md](docs/roadmap/BACKEND_1.md) |
-| Backend 2: sign-in, scheduling, fleet, money | [docs/roadmap/BACKEND_2.md](docs/roadmap/BACKEND_2.md) |
-| Database, seeds, reports | [docs/roadmap/DATABASE.md](docs/roadmap/DATABASE.md) |
-
-Everyone reads [docs/roadmap/00_START_HERE.md](docs/roadmap/00_START_HERE.md) first. AI agents read [AGENTS.md](AGENTS.md).
+Keep the single-page application rewrite to `/index.html` so direct links such as `/office/enquiries` work after refresh. The [Vercel configuration](frontend/vercel.json) includes this rewrite for a standalone frontend.

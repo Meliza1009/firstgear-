@@ -1,17 +1,25 @@
-import { useEffect, useRef } from 'react'
-import { useForm } from 'react-hook-form'
+import { useState } from 'react'
+import { useForm, type UseFormReturn } from 'react-hook-form'
 import { errorMessage } from '../../api/client'
 import * as fleet from '../../api/fleet'
+import { searchLearners } from '../../api/learners'
+import { listInstructors } from '../../api/shifts'
+import { Alert, Button, Modal, SelectField, TextAreaField, TextField } from '../../components/ui'
+import { useLoad } from '../../hooks/useLoad'
+import { formatDayTime, formatPaise, puneDate } from '../../lib/format'
+import { applyServerErrors } from '../../lib/forms'
 
 const titles = {
   paper: 'Add paper', file: 'Upload paper', service: 'Add service', fuel: 'Add fuel',
   fine: 'Record fine', assign: 'Assign fine', breakdown: 'Report breakdown',
-  garage: 'Schedule garage visit', restore: 'Back in service',
+  garage: 'Schedule garage visit', restore: 'Back in service', cancelGarage: 'Cancel garage visit',
 }
+
 export type FleetAction =
-  | { kind: Exclude<keyof typeof titles, 'assign' | 'file'> }
+  | { kind: Exclude<keyof typeof titles, 'assign' | 'file' | 'cancelGarage'> }
   | { kind: 'assign'; fine: fleet.Fine }
   | { kind: 'file'; paperId: number; title: string }
+  | { kind: 'cancelGarage'; blockId: number }
 
 type Fields = {
   title: string; expiresOn: string; serviceDate: string; description: string; costPaise: string
@@ -32,42 +40,78 @@ type Props = {
   saved: (result: Saved) => void
 }
 
-const inputStyle = 'mt-1 block w-full rounded-md border border-slate-300 bg-white px-3 py-2.5 text-base font-normal outline-blue-700'
 const ist = (local: string) => (local.length === 16 ? local + ':00' : local) + '+05:30'
 const paise = (value: string) => Math.round(Number(value) * 100)
+const fileTypes = ['application/pdf', 'image/jpeg', 'image/png']
+
+function AssignmentFields({ fine, form }: { fine: fleet.Fine; form: UseFormReturn<Fields> }) {
+  const { register, setValue, formState: { errors } } = form
+  const [query, setQuery] = useState('')
+  const term = query.trim()
+  const instructors = useLoad(() => listInstructors(), [])
+  const learners = useLoad(() => term.length >= 2 ? searchLearners(term) : Promise.resolve([]), [term])
+  return (
+    <>
+      <div className="rounded-xl bg-gray-100 p-4 text-sm text-gray-700">
+        <strong className="block text-base text-gray-950">{fine.description} · {formatPaise(fine.amountPaise)}</strong>
+        <p className="mt-1">{formatDayTime(fine.offenceAt)} IST · Fine #{fine.id}</p>
+        {fine.traceBasis === 'between_lessons' && (
+          <p className="mt-2">The timetable suggests {fine.instructorName} had the vehicle between lessons. Confirm who was driving before assigning the fine.</p>
+        )}
+      </div>
+      {instructors.error && <Alert tone="danger">{instructors.error}</Alert>}
+      <SelectField label="Instructor" error={errors.instructorId?.message} {...register('instructorId')}>
+        <option value="">{fine.instructorName ? `Keep ${fine.instructorName}` : 'Leave unassigned'}</option>
+        {instructors.data?.map(({ id, fullName }) => <option key={id} value={id}>{fullName}</option>)}
+      </SelectField>
+      <TextField label="Find a learner" type="search" placeholder="Name, phone or learner code"
+        hint={fine.learnerName ? `Current learner: ${fine.learnerName}` : 'Enter at least two characters.'}
+        value={query} onChange={event => { setQuery(event.target.value); setValue('learnerId', '') }} />
+      {learners.error && <Alert tone="danger">{learners.error}</Alert>}
+      {term.length >= 2 && !learners.error && (
+        <SelectField label="Learner" error={errors.learnerId?.message} disabled={learners.loading || !learners.data?.length} {...register('learnerId')}>
+          <option value="">{learners.loading ? 'Searching…' : learners.data?.length ? 'Leave unchanged' : 'No matching learners'}</option>
+          {!learners.loading && learners.data?.map(person => (
+            <option key={person.id} value={person.id}>{person.fullName} · {person.learnerCode}</option>
+          ))}
+        </SelectField>
+      )}
+    </>
+  )
+}
 
 export function FleetForm({ vehicle, action, close, saved }: Props) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  const { register, setError, handleSubmit, formState: { errors, isSubmitting } } = useForm<Fields>()
+  const form = useForm<Fields>({ defaultValues: { serviceDate: puneDate(), fuelDate: puneDate() } })
+  const { register, setError, handleSubmit, formState: { errors, isSubmitting } } = form
   const { kind } = action
-  useEffect(() => {
-    const node = dialog.current!
-    node.showModal()
-    return () => node.close()
-  }, [])
+  const visit = action.kind === 'cancelGarage' && vehicle.breakdowns.find(b => b.id === action.blockId)
+  const danger = kind === 'breakdown' || kind === 'cancelGarage'
 
   function field(name: Exclude<keyof Fields, 'file'>, label: string, type = 'text', optional = false) {
     const price = name === 'costPaise' || name === 'amountPaise'
-    return <label className="block text-sm font-medium">
-      {label}{optional && <span className="font-normal text-slate-500"> (optional)</span>}
-      <input className={inputStyle} type={type} step={price ? '0.01' : undefined}
-        aria-invalid={Boolean(errors[name])}
+    return (
+      <TextField
+        label={optional ? `${label} (optional)` : label}
+        type={type}
+        error={errors[name]?.message}
+        step={price ? '0.01' : undefined}
+        inputMode={price ? 'decimal' : undefined}
         {...register(name, {
-          required: optional ? false : 'Enter a value.',
+          required: optional ? false : `Enter the ${label.toLowerCase()}.`,
           validate: value => {
             if (!value) return true
-            if (!String(value).trim()) return 'Enter a value.'
-            if (price && (!/^\d+(\.\d{1,2})?$/.test(value) || (Number(value) === 0 && kind !== 'service')))
-              return 'Enter an amount in rupees with up to two decimal places.'
-            if (!price && type === 'number' && !/^[1-9]\d*$/.test(value)) return 'Enter a positive whole number.'
+            if (!value.trim()) return 'Enter a value.'
+            if (price && (!/^\d+(\.\d{1,2})?$/.test(value) || paise(value) > 2147483647 || (paise(value) === 0 && kind !== 'service')))
+              return 'Enter a valid amount in rupees with up to two decimal places.'
             return true
           },
-        })} />
-      {errors[name] && <span className="mt-1 block text-sm text-red-700">{errors[name].message}</span>}
-    </label>
+        })}
+      />
+    )
   }
 
   const submit = handleSubmit(async values => {
+    if (isSubmitting) return
     const { id } = vehicle
     const note = values.note?.trim()
     try {
@@ -88,11 +132,14 @@ export function FleetForm({ vehicle, action, close, saved }: Props) {
         case 'fine': {
           const { fine, trace } = await fleet.recordFine({ vehicleId: id, offenceAt: ist(values.offenceAt),
             amountPaise: paise(values.amountPaise), description: values.description })
-          return saved({ message: fine.tracedBy === 'none' ? 'Fine saved. No matching booking.' : 'Fine linked to a booking.', trace })
+          const message = fine.traceBasis === 'between_lessons'
+            ? 'Fine saved between lessons. Check the suggested instructor and reassign if needed.'
+            : fine.tracedBy === 'none' ? 'Fine saved. No matching booking.' : 'Fine linked to a booking.'
+          return saved({ message, trace })
         }
         case 'assign':
           if (!values.instructorId && !values.learnerId)
-            return setError('instructorId', { message: 'Enter an instructor ID or a learner ID.' })
+            return setError('root', { message: 'Choose an instructor or a learner to assign this fine.' })
           await fleet.assignFine(action.fine.id, { instructorId: Number(values.instructorId) || undefined,
             learnerId: Number(values.learnerId) || undefined })
           return saved({ message: 'Fine assigned.' })
@@ -102,61 +149,72 @@ export function FleetForm({ vehicle, action, close, saved }: Props) {
           if (values.startsAt >= values.endsAt) return setError('endsAt', { message: 'Choose a later end time.' })
           return saved({ message: 'Garage visit scheduled.', changes: await fleet.reportGarage(id,
             { startsAt: ist(values.startsAt), endsAt: ist(values.endsAt), note }) })
+        case 'cancelGarage':
+          await fleet.cancelGarage(action.blockId)
+          return saved({ message: 'Garage visit cancelled.' })
         case 'restore':
           await fleet.restoreVehicle(id)
           return saved({ message: `${vehicle.label} is back in service.` })
       }
     } catch (reason) {
-      const details = (reason as { response?: { data?: { details?: unknown } } })?.response?.data?.details
-      if (Array.isArray(details)) {
-        for (const issue of details) {
-          const path = issue.path === 'filename' ? 'file' : issue.path
-          if (Object.hasOwn(values, path)) setError(path, { message: issue.message })
-        }
-      }
-      setError('root', { message: errorMessage(reason) })
+      if (!applyServerErrors(reason, setError, path => path === 'filename' ? 'file' : path))
+        setError('root', { message: errorMessage(reason) })
     }
   })
 
-  return <dialog ref={dialog} aria-labelledby="fleet-action" onCancel={event => {
-    event.preventDefault()
-    if (!isSubmitting) close()
-  }} className="m-auto w-[min(28rem,94vw)] rounded-2xl bg-white p-6 text-slate-900 shadow-xl backdrop:bg-slate-950/45">
-    <form noValidate onSubmit={submit} className="space-y-4">
-      <header>
-        <p className="text-sm text-slate-500">{vehicle.label} · {vehicle.plate}</p>
-        <h2 id="fleet-action" className="text-xl font-semibold">{titles[kind]}</h2>
-      </header>
-      {errors.root && <p role="alert" className="text-sm text-red-700">{errors.root.message}</p>}
-      {kind === 'paper' && <>{field('title', 'Paper title')}{field('expiresOn', 'Expiry date', 'date', true)}</>}
-      {action.kind === 'file' && <label className="block text-sm">{action.title} · PDF, JPG or PNG up to 2 MB
-        <input type="file" className={inputStyle} accept="application/pdf,image/png,image/jpeg"
-          {...register('file', { validate: files => !files?.length ? 'Choose a file.'
-            : files[0].size > 2097152 ? 'Choose a file up to 2 MB.' : true })} />
-        {errors.file && <span className="text-red-700">{errors.file.message}</span>}
-      </label>}
-      {kind === 'service' && field('serviceDate', 'Service date', 'date')}
-      {kind === 'fuel' && field('fuelDate', 'Fuel date', 'date')}
-      {kind === 'fine' && field('offenceAt', 'Offence date and time (IST)', 'datetime-local')}
-      {(kind === 'fine' || kind === 'service') && field('description', 'Description')}
-      {kind === 'fine' && field('amountPaise', 'Fine amount (₹)', 'number')}
-      {(kind === 'service' || kind === 'fuel') && field('costPaise', 'Cost (₹)', 'number')}
-      {kind === 'service' && field('nextServiceDueOn', 'Next service due', 'date', true)}
-      {action.kind === 'assign' && <>
-        <p className="text-sm">{action.fine.description} · Fine #{action.fine.id}</p>
-        {field('instructorId', 'Instructor ID', 'number', true)}{field('learnerId', 'Learner ID', 'number', true)}
-      </>}
-      {kind === 'garage' && <>{field('startsAt', 'From (IST)', 'datetime-local')}{field('endsAt', 'Until (IST)', 'datetime-local')}</>}
-      {kind === 'breakdown' && <p>Take this vehicle out of service now. Bookings will move to a free vehicle where possible.</p>}
-      {kind === 'restore' && <p>End this breakdown and make the vehicle available for future bookings.</p>}
-      {['garage', 'fuel', 'breakdown'].includes(kind) && field('note', 'Note', 'text', true)}
-      <footer className="flex justify-end gap-3 pt-2">
-        <button type="button" disabled={isSubmitting} onClick={close} className="rounded-lg px-4 py-2 text-sm hover:bg-slate-100">Cancel</button>
-        <button type="submit" disabled={isSubmitting}
-          className={`rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 ${kind === 'breakdown' ? 'bg-red-700' : 'bg-blue-700'}`}>
+  return (
+    <Modal open title={titles[kind]} onClose={close} footer={
+      <>
+        <Button variant="secondary" disabled={isSubmitting} onClick={close}>{visit ? 'Keep visit' : 'Cancel'}</Button>
+        <Button type="submit" form="fleet-action" variant={danger ? 'danger' : 'primary'} loading={isSubmitting}>
           {isSubmitting ? 'Saving…' : titles[kind]}
-        </button>
-      </footer>
-    </form>
-  </dialog>
+        </Button>
+      </>
+    }>
+      <form id="fleet-action" noValidate onSubmit={submit} className="space-y-4 wrap-anywhere">
+        <p className="text-[15px] font-medium text-gray-600">{vehicle.label} · {vehicle.plate}</p>
+        {errors.root && <Alert tone="danger">{errors.root.message}</Alert>}
+        {kind === 'paper' && <>{field('title', 'Paper title')}{field('expiresOn', 'Expiry date', 'date', true)}</>}
+        {action.kind === 'file' && (
+          <TextField type="file" label={action.title} hint="PDF, JPEG or PNG up to 2 MB." accept={fileTypes.join(',')}
+            error={errors.file?.message} className="[&_input]:pt-2.5 [&_input]:file:mr-2 [&_input]:file:font-medium [&_input]:file:text-brand-700"
+            {...register('file', { validate: files => {
+              const file = files?.[0]
+              if (!file?.size) return 'Choose a non-empty file.'
+              if (!fileTypes.includes(file.type)) return 'Choose a PDF, JPEG or PNG.'
+              return file.size <= 2097152 || 'Choose a file up to 2 MB.'
+            } })} />
+        )}
+        {kind === 'service' && field('serviceDate', 'Service date', 'date')}
+        {kind === 'fuel' && field('fuelDate', 'Fuel date', 'date')}
+        {kind === 'fine' && (
+          <>
+            <p className="text-sm text-gray-600">The timetable links the fine to a lesson or test. Between lessons, it suggests the instructor most likely to have had the vehicle.</p>
+            {field('offenceAt', 'Offence date and time (IST)', 'datetime-local')}
+          </>
+        )}
+        {(kind === 'fine' || kind === 'service') && field('description', 'Description')}
+        {kind === 'fine' && field('amountPaise', 'Fine amount (₹)', 'number')}
+        {(kind === 'service' || kind === 'fuel') && field('costPaise', 'Cost (₹)', 'number')}
+        {kind === 'service' && field('nextServiceDueOn', 'Next service due', 'date', true)}
+        {action.kind === 'assign' && <AssignmentFields fine={action.fine} form={form} />}
+        {kind === 'garage' && (
+          <>
+            {field('startsAt', 'From (IST)', 'datetime-local')}
+            {field('endsAt', 'Until (IST)', 'datetime-local')}
+          </>
+        )}
+        {visit && (
+          <Alert tone="warning" title={`${formatDayTime(visit.startsAt)} IST`}>
+            Cancel this visit? Bookings already moved to other vehicles will stay with those vehicles.
+          </Alert>
+        )}
+        {kind === 'breakdown' && <Alert tone="warning">Take this vehicle out of service now. Bookings will move to a free vehicle where possible.</Alert>}
+        {kind === 'restore' && <Alert>End this breakdown and make the vehicle available for future bookings.</Alert>}
+        {['garage', 'fuel', 'breakdown'].includes(kind) && (
+          <TextAreaField label="Note (optional)" error={errors.note?.message} {...register('note')} />
+        )}
+      </form>
+    </Modal>
+  )
 }

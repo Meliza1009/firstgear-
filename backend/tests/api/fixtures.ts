@@ -1,3 +1,4 @@
+import '../setup.js';
 import { existsSync } from 'node:fs';
 import type request from 'supertest';
 import { afterAll, describe } from 'vitest';

@@ -9,7 +9,7 @@ export function RequireRole({ roles }: { roles: Role[] }) {
   const location = useLocation()
 
   if (!ready) return <PageSpinner />
-  if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />
+  if (!user) return <Navigate to="/login" replace state={{ from: location.pathname + location.search + location.hash }} />
   if (!roles.includes(user.role)) return <Navigate to={HOME[user.role]} replace />
   return <Outlet />
 }
