@@ -15,7 +15,7 @@ export function Alert({ tone = 'info', title, children, className = '' }: { tone
   return (
     <div role={tone === 'danger' ? 'alert' : 'status'} className={`flex gap-3 rounded-lg border px-3 py-2.5 text-sm ${box} ${className}`}>
       <IconFor className="mt-0.5 size-5 shrink-0" weight="fill" aria-hidden />
-      <div className="min-w-0">
+      <div className="min-w-0 flex-1">
         {title && <p className="font-semibold">{title}</p>}
         {children && <div>{children}</div>}
       </div>

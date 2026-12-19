@@ -7,6 +7,7 @@ import { StaffLayout } from './layouts/StaffLayout'
 import { HOME, INSTRUCTOR_TABS, LEARNER_TABS, PARENT_TABS } from './navigation'
 import MorePage from './pages/learner/MorePage'
 import LoginPage from './pages/LoginPage'
+import EnquiriesPage from './pages/office/EnquiriesPage'
 import NotFoundPage from './pages/NotFoundPage'
 import { Planned } from './pages/Planned'
 
@@ -25,7 +26,7 @@ export default function App() {
       <Route element={<RequireRole roles={['owner', 'office']} />}>
         <Route element={<StaffLayout />}>
           <Route path="/office" element={<Planned code="O1" title="Today" step="FE-6" />} />
-          <Route path="/office/enquiries" element={<Planned code="O2" title="Enquiries" step="FE-3" />} />
+          <Route path="/office/enquiries" element={<EnquiriesPage />} />
           <Route path="/office/enrol/:enquiryId" element={<Planned code="O4" title="Enrol" step="FE-4" />} />
           <Route path="/office/learners" element={<Planned code="O3" title="Learners" step="FE-13" />} />
           <Route path="/office/learners/:id" element={<Planned code="O3" title="Learner" step="FE-13" />} />

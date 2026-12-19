@@ -17,6 +17,10 @@ const SIZE: Record<Size, string> = {
   lg: 'h-12 px-5 text-base',
 }
 
+/** The same look for a router <Link> that should read as a button. */
+export const buttonClass = (variant: Variant = 'primary', size: Size = 'md') =>
+  `inline-flex shrink-0 items-center justify-center gap-2 rounded-lg font-medium transition-colors ${VARIANT[variant]} ${SIZE[size]}`
+
 export interface ButtonProps extends ComponentProps<'button'> {
   variant?: Variant
   size?: Size

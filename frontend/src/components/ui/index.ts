@@ -1,6 +1,6 @@
 export { Alert, type Tone } from './Alert'
 export { Badge } from './Badge'
-export { Button, type ButtonProps } from './Button'
+export { Button, buttonClass, type ButtonProps } from './Button'
 export { Card, PageHeader } from './Card'
 export { Empty } from './Empty'
 export { CheckboxField, SelectField, TextAreaField, TextField } from './Field'
