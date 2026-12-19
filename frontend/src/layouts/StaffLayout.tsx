@@ -1,48 +1,99 @@
-import { List, SignOut, X } from '@phosphor-icons/react'
+import { List, SignOut } from '@phosphor-icons/react'
 import { useEffect, useState } from 'react'
-import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../auth/context'
 import { Logo } from '../components/Logo'
-import { SampleNotice } from '../components/SampleNotice'
-import { ROLE_LABEL, STAFF_NAV } from '../navigation'
+import { SampleBadge } from '../components/SampleBadge'
+import { Button, Sheet } from '../components/ui'
+import { UserMenu } from '../components/UserMenu'
+import { initials } from '../lib/format'
+import { HOME, ROLE_LABEL, staffNav } from '../navigation'
 
+/** Office and owner, on a laptop: navigation across the top so the timetable gets the full width. */
 export function StaffLayout() {
   const { user, signOut } = useAuth()
   const [menuOpen, setMenuOpen] = useState(false)
   const { pathname } = useLocation()
+  const items = user ? staffNav(user.role) : []
 
   useEffect(() => setMenuOpen(false), [pathname])
 
   return (
-    <div className="min-h-screen lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
-      <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-slate-200 bg-white px-4 lg:hidden">
-        <Logo />
-        <button type="button" onClick={() => setMenuOpen(true)} className="inline-flex h-10 items-center gap-2 rounded-lg px-3 text-sm font-medium text-slate-700 hover:bg-slate-100">
-          <List className="size-5" aria-hidden />
-          Menu
-        </button>
+    <div className="min-h-dvh">
+      <a href="#main" className="sr-only rounded-lg bg-white px-4 py-2 font-medium shadow-pop focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50">
+        Skip to content
+      </a>
+      <header className="sticky top-0 z-30 border-b border-gray-200 bg-white/90 backdrop-blur-md">
+        <div className="mx-auto flex h-16 max-w-[90rem] items-center gap-4 px-4 lg:px-6">
+          <Link to={user ? HOME[user.role] : '/'} className="shrink-0 rounded-lg">
+            <Logo />
+          </Link>
+
+          <nav className="ml-3 hidden h-full items-stretch lg:flex" aria-label="Main">
+            {items.map(({ to, label, end }) => (
+              <NavLink
+                key={to}
+                to={to}
+                end={end}
+                className={({ isActive }) =>
+                  `relative flex items-center px-3 text-[15px] font-medium transition-colors duration-150 ${isActive ? 'text-gray-950' : 'text-gray-600 hover:text-gray-950'}`
+                }
+              >
+                {({ isActive }) => (
+                  <>
+                    {label}
+                    <span className={`absolute inset-x-3 -bottom-px h-[3px] rounded-t-full bg-brand-600 transition-opacity duration-150 ${isActive ? 'opacity-100' : 'opacity-0'}`} aria-hidden />
+                  </>
+                )}
+              </NavLink>
+            ))}
+          </nav>
+
+          <div className="ml-auto flex items-center gap-2">
+            <SampleBadge />
+            <div className="hidden lg:block">
+              <UserMenu />
+            </div>
+            <Button variant="secondary" size="sm" className="lg:hidden" onClick={() => setMenuOpen(true)}>
+              <List className="size-4" aria-hidden />
+              Menu
+            </Button>
+          </div>
+        </div>
       </header>
 
-      {menuOpen && <button type="button" aria-label="Close menu" className="fixed inset-0 z-30 bg-slate-900/50 lg:hidden" onClick={() => setMenuOpen(false)} />}
-
-      <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-60 flex-col bg-slate-900 text-slate-200 transition-transform lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 ${menuOpen ? 'translate-x-0' : '-translate-x-full'}`}
+      <Sheet
+        open={menuOpen}
+        title="Menu"
+        side="left"
+        width="md"
+        onClose={() => setMenuOpen(false)}
+        footer={
+          user && (
+            <div className="flex w-full items-center gap-3">
+              <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-brand-100 font-display text-base font-semibold text-brand-800" aria-hidden>
+                {initials(user.fullName)}
+              </span>
+              <span className="min-w-0 flex-1 leading-tight">
+                <span className="block truncate text-[15px] font-medium text-gray-950">{user.fullName}</span>
+                <span className="block text-sm text-gray-600">{ROLE_LABEL[user.role]}</span>
+              </span>
+              <Button variant="secondary" size="sm" onClick={signOut}>
+                <SignOut className="size-4" aria-hidden />
+                Sign out
+              </Button>
+            </div>
+          )
+        }
       >
-        <div className="flex h-16 items-center justify-between px-4">
-          <Logo onDark />
-          <button type="button" onClick={() => setMenuOpen(false)} className="grid size-9 place-items-center rounded-lg text-slate-300 hover:bg-slate-800 lg:hidden" aria-label="Close menu">
-            <X className="size-5" aria-hidden />
-          </button>
-        </div>
-
-        <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-2" aria-label="Main">
-          {STAFF_NAV.map(({ to, label, icon: IconFor, end }) => (
+        <nav className="-mx-2 space-y-1" aria-label="Main">
+          {items.map(({ to, label, icon: IconFor, end }) => (
             <NavLink
               key={to}
               to={to}
               end={end}
               className={({ isActive }) =>
-                `flex h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors ${isActive ? 'bg-brand-600 text-white' : 'text-slate-300 hover:bg-slate-800 hover:text-white'}`
+                `flex h-12 items-center gap-3 rounded-lg px-3 text-base font-medium transition-colors duration-150 ${isActive ? 'bg-brand-50 text-brand-800' : 'text-gray-700 hover:bg-gray-100'}`
               }
             >
               <IconFor className="size-5 shrink-0" aria-hidden />
@@ -50,23 +101,11 @@ export function StaffLayout() {
             </NavLink>
           ))}
         </nav>
+      </Sheet>
 
-        <div className="border-t border-slate-800 p-3">
-          <p className="truncate px-1 text-sm font-medium text-white">{user?.fullName}</p>
-          <p className="px-1 text-xs text-slate-400">{user ? ROLE_LABEL[user.role] : ''}</p>
-          <button type="button" onClick={signOut} className="mt-2 flex h-10 w-full items-center gap-3 rounded-lg px-3 text-sm font-medium text-slate-300 hover:bg-slate-800 hover:text-white">
-            <SignOut className="size-5" aria-hidden />
-            Sign out
-          </button>
-        </div>
-      </aside>
-
-      <div className="min-w-0">
-        <SampleNotice />
-        <main className="mx-auto w-full max-w-7xl px-4 py-6 lg:px-8">
-          <Outlet />
-        </main>
-      </div>
+      <main id="main" className="mx-auto w-full max-w-[90rem] px-4 pt-6 pb-16 lg:px-6 lg:pt-8">
+        <Outlet />
+      </main>
     </div>
   )
 }

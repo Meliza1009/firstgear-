@@ -1,7 +1,9 @@
+import { CaretDown, type Icon } from '@phosphor-icons/react'
 import { useId, type ComponentProps, type ReactNode } from 'react'
+import type { UseFormRegisterReturn } from 'react-hook-form'
 
 const control =
-  'block w-full rounded-lg border border-slate-300 bg-white px-3 text-base text-slate-900 placeholder:text-slate-400 disabled:bg-slate-100 disabled:text-slate-500 aria-[invalid=true]:border-red-500 sm:text-sm'
+  'block w-full rounded-lg bg-white px-3 text-base text-gray-900 shadow-xs ring-1 ring-gray-300 ring-inset transition-shadow duration-150 placeholder:text-gray-500 focus:ring-2 focus:ring-brand-600 focus:outline-none disabled:bg-gray-100 disabled:text-gray-500 aria-[invalid=true]:ring-2 aria-[invalid=true]:ring-red-600 sm:text-[15px]'
 
 interface Shared {
   label: string
@@ -9,19 +11,19 @@ interface Shared {
   hint?: string
 }
 
-function Frame({ id, label, error, hint, className, children }: Shared & { id: string; className?: string; children: ReactNode }) {
+function Frame({ id, label, error, hint, className = '', children }: Shared & { id: string; className?: string; children: ReactNode }) {
   return (
     <div className={className}>
-      <label htmlFor={id} className="mb-1 block text-sm font-medium text-slate-700">
+      <label htmlFor={id} className="mb-1.5 block text-sm font-medium text-gray-800">
         {label}
       </label>
       {children}
       {error ? (
-        <p id={`${id}-error`} role="alert" className="mt-1 text-sm text-red-600">
+        <p id={`${id}-error`} role="alert" className="mt-1.5 text-sm text-red-700">
           {error}
         </p>
       ) : hint ? (
-        <p id={`${id}-hint`} className="mt-1 text-sm text-slate-500">
+        <p id={`${id}-hint`} className="mt-1.5 text-sm text-gray-600">
           {hint}
         </p>
       ) : null}
@@ -44,9 +46,12 @@ export function SelectField({ label, error, hint, className, children, ...props 
   const id = useId()
   return (
     <Frame id={id} label={label} error={error} hint={hint} className={className}>
-      <select id={id} aria-invalid={error ? true : undefined} aria-describedby={described(id, error, hint)} className={`${control} h-11`} {...props}>
-        {children}
-      </select>
+      <div className="relative">
+        <select id={id} aria-invalid={error ? true : undefined} aria-describedby={described(id, error, hint)} className={`${control} h-11 appearance-none pr-10`} {...props}>
+          {children}
+        </select>
+        <CaretDown className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-gray-500" aria-hidden />
+      </div>
     </Frame>
   )
 }
@@ -55,20 +60,55 @@ export function TextAreaField({ label, error, hint, className, rows = 3, ...prop
   const id = useId()
   return (
     <Frame id={id} label={label} error={error} hint={hint} className={className}>
-      <textarea id={id} rows={rows} aria-invalid={error ? true : undefined} aria-describedby={described(id, error, hint)} className={`${control} py-2`} {...props} />
+      <textarea id={id} rows={rows} aria-invalid={error ? true : undefined} aria-describedby={described(id, error, hint)} className={`${control} py-2.5 leading-relaxed`} {...props} />
     </Frame>
   )
 }
 
+/** A checkbox as a full-width row that is easy to hit on a phone. */
 export function CheckboxField({ label, hint, className = '', ...props }: { label: string; hint?: string } & ComponentProps<'input'>) {
   const id = useId()
   return (
-    <div className={`flex min-h-11 items-start gap-3 ${className}`}>
-      <input id={id} type="checkbox" className="mt-1 size-5 shrink-0 rounded border-slate-300 accent-brand-600" {...props} />
-      <label htmlFor={id} className="text-sm text-slate-800">
-        <span className="font-medium">{label}</span>
-        {hint && <span className="block text-slate-500">{hint}</span>}
-      </label>
-    </div>
+    <label
+      htmlFor={id}
+      className={`flex min-h-12 items-start gap-3 rounded-lg bg-white px-3 py-3 ring-1 ring-gray-200 ring-inset transition-colors duration-150 hover:bg-gray-50 has-[:checked]:bg-brand-50 has-[:checked]:ring-brand-300 ${className}`}
+    >
+      <input id={id} type="checkbox" className="mt-0.5 size-[18px] shrink-0 accent-brand-700" {...props} />
+      <span className="text-[15px] leading-snug text-gray-800">
+        <span className="font-medium text-gray-900">{label}</span>
+        {hint && <span className="mt-0.5 block text-sm text-gray-600">{hint}</span>}
+      </span>
+    </label>
+  )
+}
+
+export interface Choice<T extends string> {
+  value: T
+  label: string
+  icon?: Icon
+}
+
+/** Radio buttons drawn as a segmented control. Pass the result of react-hook-form's register(). */
+export function ChoiceField<T extends string>({ label, choices, input, error, className = '' }: { label: string; choices: Choice<T>[]; input: UseFormRegisterReturn; error?: string; className?: string }) {
+  return (
+    <fieldset className={className}>
+      <legend className="mb-1.5 block text-sm font-medium text-gray-800">{label}</legend>
+      <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${choices.length}, minmax(0, 1fr))` }}>
+        {choices.map(({ value, label: text, icon: IconFor }) => (
+          <label key={value} className="relative">
+            <input type="radio" value={value} className="peer sr-only" {...input} />
+            <span className="flex h-11 items-center justify-center gap-2 rounded-lg bg-white px-2 text-[15px] font-medium text-gray-700 shadow-xs ring-1 ring-gray-300 ring-inset transition-[background-color,box-shadow,color] duration-150 peer-checked:bg-brand-50 peer-checked:text-brand-800 peer-checked:ring-2 peer-checked:ring-brand-600 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand-600 hover:bg-gray-50">
+              {IconFor && <IconFor className="size-5 shrink-0" aria-hidden />}
+              <span className="truncate">{text}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+      {error && (
+        <p role="alert" className="mt-1.5 text-sm text-red-700">
+          {error}
+        </p>
+      )}
+    </fieldset>
   )
 }

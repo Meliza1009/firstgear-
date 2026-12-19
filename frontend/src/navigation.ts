@@ -1,5 +1,6 @@
 import {
   CalendarBlank,
+  Car,
   ChalkboardTeacher,
   ChartLineUp,
   ChatsCircle,
@@ -39,14 +40,17 @@ export const ROLE_LABEL: Record<Role, string> = {
   parent: 'Parent',
 }
 
-export const STAFF_NAV: NavItem[] = [
+const OFFICE_NAV: NavItem[] = [
   { to: '/office', label: 'Today', icon: CalendarBlank, end: true },
   { to: '/office/enquiries', label: 'Enquiries', icon: ChatsCircle },
   { to: '/office/learners', label: 'Learners', icon: UsersThree },
   { to: '/office/instructors', label: 'Instructors', icon: ChalkboardTeacher },
   { to: '/office/licences', label: 'Licences', icon: IdentificationCard },
+  { to: '/office/fleet', label: 'Fleet', icon: Car },
   { to: '/office/billing', label: 'Bills', icon: Receipt },
 ]
+
+export const staffNav = (role: Role): NavItem[] => (role === 'owner' ? [{ to: '/owner', label: 'Dashboard', icon: ChartLineUp, end: true }, ...OFFICE_NAV] : OFFICE_NAV)
 
 export const INSTRUCTOR_TABS: NavItem[] = [
   { to: '/instructor', label: 'My day', icon: CalendarBlank, end: true },

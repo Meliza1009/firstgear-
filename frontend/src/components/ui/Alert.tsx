@@ -3,21 +3,21 @@ import type { ReactNode } from 'react'
 
 export type Tone = 'neutral' | 'info' | 'success' | 'warning' | 'danger'
 
-const TONE: Record<Exclude<Tone, 'neutral'>, { box: string; icon: Icon }> = {
-  info: { box: 'border-brand-200 bg-brand-50 text-brand-900', icon: Info },
-  success: { box: 'border-emerald-200 bg-emerald-50 text-emerald-900', icon: CheckCircle },
-  warning: { box: 'border-amber-300 bg-amber-50 text-amber-900', icon: Warning },
-  danger: { box: 'border-red-200 bg-red-50 text-red-900', icon: WarningCircle },
+const TONE: Record<Exclude<Tone, 'neutral'>, { box: string; icon: Icon; iconColor: string }> = {
+  info: { box: 'bg-white text-gray-800 ring-gray-200', icon: Info, iconColor: 'text-gray-500' },
+  success: { box: 'bg-brand-50 text-brand-900 ring-brand-200', icon: CheckCircle, iconColor: 'text-brand-600' },
+  warning: { box: 'bg-amber-50 text-amber-950 ring-amber-200', icon: Warning, iconColor: 'text-amber-600' },
+  danger: { box: 'bg-red-50 text-red-950 ring-red-200', icon: WarningCircle, iconColor: 'text-red-600' },
 }
 
 export function Alert({ tone = 'info', title, children, className = '' }: { tone?: Exclude<Tone, 'neutral'>; title?: string; children?: ReactNode; className?: string }) {
-  const { box, icon: IconFor } = TONE[tone]
+  const { box, icon: IconFor, iconColor } = TONE[tone]
   return (
-    <div role={tone === 'danger' ? 'alert' : 'status'} className={`flex gap-3 rounded-lg border px-3 py-2.5 text-sm ${box} ${className}`}>
-      <IconFor className="mt-0.5 size-5 shrink-0" weight="fill" aria-hidden />
+    <div role={tone === 'danger' ? 'alert' : 'status'} className={`flex gap-3 rounded-lg px-3.5 py-3 text-[15px] ring-1 ring-inset ${box} ${className}`}>
+      <IconFor className={`mt-0.5 size-5 shrink-0 ${iconColor}`} weight="fill" aria-hidden />
       <div className="min-w-0 flex-1">
         {title && <p className="font-semibold">{title}</p>}
-        {children && <div>{children}</div>}
+        {children && <div className={title ? 'mt-0.5' : ''}>{children}</div>}
       </div>
     </div>
   )

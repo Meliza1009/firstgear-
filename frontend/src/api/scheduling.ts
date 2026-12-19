@@ -34,7 +34,7 @@ function sampleBook(startsAt: string, minutes: number, lesson: Omit<Lesson, 'id'
     status: 'booked',
     needsReschedule: false,
     instructorId: 1,
-    instructorName: 'Demo Instructor',
+    instructorName: 'Prakash Shinde',
     vehicleId: vehicleType === 'car' ? 3 : 14,
     vehicleLabel: vehicleType === 'car' ? 'Car 3' : 'Scooter 2',
     startsAt,

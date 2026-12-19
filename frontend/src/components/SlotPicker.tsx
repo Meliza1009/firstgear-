@@ -1,6 +1,14 @@
-import { CaretLeft, CaretRight } from '@phosphor-icons/react'
-import { addDays, formatPlainDate, formatTime, puneDate } from '../lib/format'
-import { Alert, Spinner } from './ui'
+import { useEffect, useRef } from 'react'
+import { addDays, dayOfMonth, formatLongDate, formatTime, formatWeekday, puneDate, puneHour } from '../lib/format'
+import { Alert, Button, Skeleton } from './ui'
+
+const DAYS_SHOWN = 14
+
+const PARTS: { label: string; from: number; to: number }[] = [
+  { label: 'Morning', from: 0, to: 12 },
+  { label: 'Afternoon', from: 12, to: 16 },
+  { label: 'Evening', from: 16, to: 24 },
+]
 
 interface SlotPickerProps {
   date: string
@@ -14,75 +22,100 @@ interface SlotPickerProps {
   alternatives?: string[]
 }
 
-const PARTS: { label: string; from: number; to: number }[] = [
-  { label: 'Morning', from: 0, to: 12 },
-  { label: 'Afternoon', from: 12, to: 16 },
-  { label: 'Evening', from: 16, to: 24 },
-]
-
-const puneHour = (iso: string) => Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', hour12: false }).format(new Date(iso)))
-
 /** Pick a day, then one of the free start times the server returned. It never decides what is free itself. */
 export function SlotPicker({ date, onDateChange, slots, loading, error, selected, onSelect, alternatives }: SlotPickerProps) {
   const today = puneDate()
+  const days = Array.from({ length: DAYS_SHOWN }, (_, i) => addDays(today, i))
+  const strip = useRef<HTMLDivElement>(null)
 
-  const slotButton = (iso: string) => (
-    <button
-      key={iso}
-      type="button"
-      onClick={() => onSelect(iso)}
-      aria-pressed={selected === iso}
-      className={`h-11 rounded-lg border text-sm font-medium transition-colors ${selected === iso ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-300 bg-white text-slate-800 hover:border-brand-500'}`}
-    >
-      {formatTime(iso)}
-    </button>
-  )
+  useEffect(() => {
+    strip.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [date])
+
+  const slotButton = (iso: string) => {
+    const active = selected === iso
+    return (
+      <button
+        key={iso}
+        type="button"
+        onClick={() => onSelect(iso)}
+        aria-pressed={active}
+        className={`h-11 rounded-lg text-[15px] font-medium tabular-nums ring-inset transition-[background-color,box-shadow,color,transform] duration-150 ease-snappy active:translate-y-px ${
+          active ? 'bg-brand-700 text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.14)] ring-1 ring-brand-700' : 'bg-white text-gray-900 shadow-xs ring-1 ring-gray-300 hover:ring-2 hover:ring-brand-600'
+        }`}
+      >
+        {formatTime(iso)}
+      </button>
+    )
+  }
 
   return (
     <div>
-      <div className="flex items-center gap-2">
-        <button type="button" onClick={() => onDateChange(addDays(date, -1))} disabled={date <= today} className="grid size-11 shrink-0 place-items-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 disabled:opacity-40" aria-label="Previous day">
-          <CaretLeft className="size-5" aria-hidden />
-        </button>
-        <label className="min-w-0 flex-1">
-          <span className="sr-only">Day</span>
-          <input type="date" value={date} min={today} onChange={(e) => e.target.value && onDateChange(e.target.value)} className="block h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-base sm:text-sm" />
-        </label>
-        <button type="button" onClick={() => onDateChange(addDays(date, 1))} className="grid size-11 shrink-0 place-items-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-50" aria-label="Next day">
-          <CaretRight className="size-5" aria-hidden />
-        </button>
+      <div ref={strip} role="group" aria-label="Day" className="no-scrollbar -mx-1 flex snap-x gap-2 overflow-x-auto px-1 py-1">
+        {days.map((day, index) => {
+          const active = day === date
+          return (
+            <button
+              key={day}
+              type="button"
+              aria-pressed={active}
+              aria-label={formatLongDate(day)}
+              onClick={() => onDateChange(day)}
+              className={`flex h-16 w-[3.75rem] shrink-0 snap-start flex-col items-center justify-center rounded-lg ring-inset transition-[background-color,box-shadow,color] duration-150 ${
+                active ? 'bg-brand-700 text-white ring-1 ring-brand-700' : 'bg-white text-gray-950 shadow-xs ring-1 ring-gray-300 hover:ring-gray-400'
+              }`}
+            >
+              <span className={`text-[12px] font-medium ${active ? 'text-brand-100' : 'text-gray-600'}`}>{index === 0 ? 'Today' : formatWeekday(day)}</span>
+              <span className="font-display text-[1.375rem] leading-tight font-semibold tabular-nums">{dayOfMonth(day)}</span>
+            </button>
+          )
+        })}
       </div>
-      <p className="mt-2 text-sm font-medium text-slate-700">{formatPlainDate(date)}</p>
+
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <p className="text-[15px] font-medium text-gray-950">{formatLongDate(date)}</p>
+        <label className="flex items-center gap-2 text-sm text-gray-600">
+          Another date
+          <input
+            type="date"
+            min={today}
+            value={days.includes(date) ? '' : date}
+            onChange={(event) => event.target.value && onDateChange(event.target.value)}
+            className="h-9 rounded-lg bg-white px-2 text-sm text-gray-900 shadow-xs ring-1 ring-gray-300 ring-inset focus:ring-2 focus:ring-brand-600 focus:outline-none"
+          />
+        </label>
+      </div>
 
       {alternatives && alternatives.length > 0 && (
-        <Alert tone="warning" title="That time has just been taken" className="mt-3">
-          <p className="mb-2">These are the nearest free times:</p>
-          <div className="grid grid-cols-3 gap-2">{alternatives.map(slotButton)}</div>
+        <Alert tone="warning" title="That time has just been taken" className="mt-4">
+          <p>These are the nearest free times.</p>
+          <div className="mt-2.5 grid grid-cols-3 gap-2">{alternatives.map(slotButton)}</div>
         </Alert>
       )}
 
-      <div className="mt-3 min-h-24">
+      <div className="mt-4">
         {loading ? (
-          <p className="flex items-center gap-2 text-sm text-slate-500" role="status">
-            <Spinner /> Looking for free times
-          </p>
+          <div className="grid grid-cols-3 gap-2 sm:grid-cols-4" role="status" aria-label="Looking for free times">
+            {Array.from({ length: 8 }, (_, i) => (
+              <Skeleton key={i} className="h-11 rounded-lg" />
+            ))}
+          </div>
         ) : error ? (
           <Alert tone="danger">{error}</Alert>
         ) : !slots || slots.length === 0 ? (
-          <Alert tone="info">
-            Nothing is free on this day.{' '}
-            <button type="button" className="font-semibold underline" onClick={() => onDateChange(addDays(date, 1))}>
+          <Alert tone="info" title="Nothing is free on this day">
+            <Button variant="secondary" size="sm" className="mt-2" onClick={() => onDateChange(addDays(date, 1))}>
               Try the next day
-            </button>
+            </Button>
           </Alert>
         ) : (
-          <div className="space-y-3">
+          <div className="space-y-4">
             {PARTS.map(({ label, from, to }) => {
               const inPart = slots.filter((iso) => puneHour(iso) >= from && puneHour(iso) < to)
               if (inPart.length === 0) return null
               return (
                 <div key={label}>
-                  <p className="mb-1.5 text-xs font-semibold tracking-wide text-slate-500 uppercase">{label}</p>
+                  <p className="mb-2 text-sm font-medium text-gray-600">{label}</p>
                   <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">{inPart.map(slotButton)}</div>
                 </div>
               )

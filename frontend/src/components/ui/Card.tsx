@@ -1,15 +1,15 @@
 import type { ReactNode } from 'react'
 
 export function Card({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <section className={`rounded-xl border border-slate-200 bg-white p-4 sm:p-5 ${className}`}>{children}</section>
+  return <section className={`rounded-xl bg-white p-5 shadow-surface ring-1 ring-gray-200/80 sm:p-6 ${className}`}>{children}</section>
 }
 
-export function PageHeader({ title, description, actions }: { title: string; description?: string; actions?: ReactNode }) {
+export function PageHeader({ title, description, actions }: { title: string; description?: ReactNode; actions?: ReactNode }) {
   return (
-    <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+    <div className="mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
       <div className="min-w-0">
-        <h1 className="text-xl font-semibold text-slate-900 sm:text-2xl">{title}</h1>
-        {description && <p className="mt-1 text-sm text-slate-600">{description}</p>}
+        <h1 className="font-display text-[1.75rem] leading-tight font-semibold tracking-[-0.01em] text-gray-950 sm:text-[2rem]">{title}</h1>
+        {description && <p className="mt-1 max-w-prose text-[15px] text-gray-600">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
