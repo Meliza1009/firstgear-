@@ -1,5 +1,5 @@
-import { Car, Moped, PersonSimpleWalk, Phone, WhatsappLogo } from '@phosphor-icons/react'
-import { useState } from 'react'
+import { CalendarDots, Car, Moped, PersonSimpleWalk, Phone, SteeringWheel, UserCircle, WhatsappLogo } from '@phosphor-icons/react'
+import { useEffect, useRef, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { errorMessage } from '../../api/client'
 import { createEnquiry } from '../../api/enquiries'
@@ -54,6 +54,7 @@ interface Props {
 
 export function EnquirySheet({ open, courses, onClose, onCreated }: Props) {
   const toast = useToast()
+  const form = useRef<HTMLFormElement>(null)
   const today = puneDate()
   const [formError, setFormError] = useState<string | null>(null)
   // People already on file with this phone: null = not checked yet, [] = nobody.
@@ -95,6 +96,15 @@ export function EnquirySheet({ open, courses, onClose, onCreated }: Props) {
   const usingExisting = typeof choice === 'number'
   const chosen = matches?.find((person) => person.id === choice)
   const courseOptions = courses.filter((course) => course.vehicleType === null || course.vehicleType === vehicleType)
+
+  // The footer stays in view while the form scrolls. Bring a new prompt or error back into view after a save.
+  useEffect(() => {
+    if (isSubmitting) return
+    const error = form.current?.querySelector('[role="alert"], [aria-invalid="true"]')
+    const prompt = form.current?.querySelector('[role="radiogroup"]')
+    const target = error ?? prompt
+    target?.scrollIntoView({ block: 'center' })
+  }, [isSubmitting])
 
   function clearMatches() {
     setMatches(null)
@@ -156,7 +166,7 @@ export function EnquirySheet({ open, courses, onClose, onCreated }: Props) {
     <Sheet
       open={open}
       title="New enquiry"
-      description="A call, a walk-in or a WhatsApp message. Set a follow-up date so nobody is forgotten."
+      description="Record the learner’s details and schedule a follow-up."
       onClose={close}
       footer={
         <>
@@ -169,18 +179,21 @@ export function EnquirySheet({ open, courses, onClose, onCreated }: Props) {
         </>
       }
     >
-      <form id="enquiry-form" onSubmit={handleSubmit(submit)} noValidate className="space-y-8">
+      <form ref={form} id="enquiry-form" onSubmit={handleSubmit(submit)} noValidate className="space-y-8">
         {formError && <Alert tone="danger">{formError}</Alert>}
 
         <section className="space-y-4">
-          <h3 className="font-display text-lg font-semibold text-gray-950">The learner</h3>
+          <h3 className="flex items-center gap-2 font-display text-lg font-semibold text-gray-950">
+            <UserCircle className="size-[22px] text-brand-600" weight="duotone" aria-hidden />
+            Learner details
+          </h3>
           <div className="grid gap-4 sm:grid-cols-2">
             <TextField
               label="Phone"
               type="tel"
               inputMode="tel"
               autoComplete="off"
-              hint="Checked against people already on file"
+              hint="We’ll check for existing learners."
               error={errors.phone?.message}
               {...register('phone', {
                 required: 'Enter the phone number',
@@ -196,9 +209,9 @@ export function EnquirySheet({ open, courses, onClose, onCreated }: Props) {
           {matches && matches.length > 0 && (
             <div className="rounded-xl bg-amber-50 p-4 ring-1 ring-amber-200 ring-inset">
               <p className="font-semibold text-amber-950">This phone number is already on file</p>
-              <p className="mt-0.5 text-[15px] text-amber-950/80">Families often share a phone. Is this one of these people?</p>
+              <p className="mt-0.5 text-[15px] text-amber-950/80">Choose an existing learner or add a new one.</p>
               <div className="mt-3 space-y-2" role="radiogroup" aria-label="Who is enquiring">
-                {[...matches.map((person) => ({ key: person.id, title: person.fullName, detail: `${person.learnerCode}, ${formatPhone(person.phone)}` })), { key: 'new' as const, title: 'No, this is someone new', detail: '' }].map(
+                {[...matches.map((person) => ({ key: person.id, title: person.fullName, detail: `${person.learnerCode}, ${formatPhone(person.phone)}` })), { key: 'new' as const, title: 'Add a new learner', detail: '' }].map(
                   ({ key, title, detail }) => (
                     <label
                       key={key}
@@ -229,11 +242,14 @@ export function EnquirySheet({ open, courses, onClose, onCreated }: Props) {
           )}
         </section>
 
-        <section className="space-y-4 border-t border-gray-200 pt-7">
-          <h3 className="font-display text-lg font-semibold text-gray-950">What they want</h3>
-          <ChoiceField label="How they reached us" choices={SOURCES} input={register('source', { required: true })} error={errors.source?.message} />
-          <ChoiceField label="Vehicle" choices={VEHICLES} className="sm:max-w-[66%]" input={register('vehicleType', { required: true, onChange: () => setValue('courseId', '') })} error={errors.vehicleType?.message} />
-          <SelectField label="Course they asked about (optional)" error={errors.courseId?.message} {...register('courseId')}>
+        <section className="space-y-4 border-t border-gray-200 pt-6">
+          <h3 className="flex items-center gap-2 font-display text-lg font-semibold text-gray-950">
+            <SteeringWheel className="size-[22px] text-brand-600" weight="duotone" aria-hidden />
+            Course preferences
+          </h3>
+          <ChoiceField label="Enquiry source" choices={SOURCES} input={register('source', { required: true })} error={errors.source?.message} />
+          <ChoiceField label="Vehicle" choices={VEHICLES} input={register('vehicleType', { required: true, onChange: () => setValue('courseId', '') })} error={errors.vehicleType?.message} />
+          <SelectField label="Course (optional)" error={errors.courseId?.message} {...register('courseId')}>
             <option value="">Not decided yet</option>
             {courseOptions.map((course) => (
               <option key={course.id} value={course.id}>
@@ -243,19 +259,22 @@ export function EnquirySheet({ open, courses, onClose, onCreated }: Props) {
           </SelectField>
           <div className="grid gap-2 sm:grid-cols-2">
             <CheckboxField label="Has a learner's licence" {...register('hasLearnerLicence')} />
-            <CheckboxField label="Wants a trial lesson first" {...register('wantsTrial')} />
+            <CheckboxField label="Wants a trial lesson" {...register('wantsTrial')} />
           </div>
           <TextField label="Pick-up address (optional)" autoComplete="off" error={errors.pickupAddress?.message} {...register('pickupAddress')} />
-          <TextField label="When to pick them up (optional)" hint="For example: weekdays before 8 AM" autoComplete="off" error={errors.pickupTimeNote?.message} {...register('pickupTimeNote')} />
+          <TextField label="Preferred pick-up time (optional)" placeholder="Weekdays before 8 AM" autoComplete="off" error={errors.pickupTimeNote?.message} {...register('pickupTimeNote')} />
         </section>
 
-        <section className="space-y-4 border-t border-gray-200 pt-7">
-          <h3 className="font-display text-lg font-semibold text-gray-950">Follow-up</h3>
-          <CheckboxField label="Someone else is asking for them" hint="For example a parent" {...register('byOther')} />
+        <section className="space-y-4 border-t border-gray-200 pt-6">
+          <h3 className="flex items-center gap-2 font-display text-lg font-semibold text-gray-950">
+            <CalendarDots className="size-[22px] text-brand-600" weight="duotone" aria-hidden />
+            Follow-up
+          </h3>
+          <CheckboxField label="Someone else made this enquiry" {...register('byOther')} />
           {byOther && (
             <div className="grid gap-4 sm:grid-cols-2">
-              <TextField label="Their name" autoComplete="off" error={errors.enquirerName?.message} {...register('enquirerName', { validate: (v) => !byOther || v.trim().length > 0 || 'Enter their name' })} />
-              <TextField label="Their phone (optional)" type="tel" inputMode="tel" autoComplete="off" error={errors.enquirerPhone?.message} {...register('enquirerPhone')} />
+              <TextField label="Enquirer’s name" autoComplete="off" error={errors.enquirerName?.message} {...register('enquirerName', { validate: (v) => !byOther || v.trim().length > 0 || 'Enter their name' })} />
+              <TextField label="Enquirer’s phone (optional)" type="tel" inputMode="tel" autoComplete="off" error={errors.enquirerPhone?.message} {...register('enquirerPhone')} />
             </div>
           )}
           <TextField label="Follow up on" type="date" min={today} className="sm:max-w-[16rem]" error={errors.followUpOn?.message} {...register('followUpOn', { required: 'Choose a follow-up date' })} />

@@ -1,3 +1,4 @@
+import { CalendarDots, CheckCircle, SlidersHorizontal } from '@phosphor-icons/react'
 import { useState } from 'react'
 import { apiError, errorMessage } from '../../api/client'
 import { bookTrial, getTrialAvailability } from '../../api/scheduling'
@@ -62,11 +63,18 @@ export function TrialSheet({ enquiry, onClose, onBooked }: Props) {
     <Sheet
       open
       title="Book a trial lesson"
-      description={`For ${enquiry.learner.fullName}. ${enquiry.vehicleType === 'car' ? 'Car, 45 minutes' : 'Scooter, 30 minutes'}, not billed.`}
+      description={`${enquiry.learner.fullName} · ${enquiry.vehicleType === 'car' ? 'Car · 45 min' : 'Scooter · 30 min'} · Free trial`}
       onClose={onClose}
       footer={
         <>
-          <p className="mr-auto text-[15px] text-gray-600">{selected ? <span className="font-medium text-gray-950">{formatDayTime(selected)}</span> : 'Choose a time'}</p>
+          <p aria-live="polite" className="mr-auto flex w-full items-center gap-2 text-[15px] text-gray-600 sm:w-auto">
+            {selected ? (
+              <>
+                <CheckCircle className="size-5 text-brand-600" weight="fill" aria-hidden />
+                <span className="font-semibold text-gray-950">{formatDayTime(selected)}</span>
+              </>
+            ) : 'Choose a time'}
+          </p>
           <Button variant="secondary" onClick={onClose} disabled={saving}>
             Cancel
           </Button>
@@ -79,7 +87,10 @@ export function TrialSheet({ enquiry, onClose, onBooked }: Props) {
       <div className="space-y-7">
         {formError && <Alert tone="danger">{formError}</Alert>}
         <section>
-          <h3 className="mb-3 font-display text-lg font-semibold text-gray-950">Preferences</h3>
+          <h3 className="mb-3 flex items-center gap-2 font-display text-lg font-semibold text-gray-950">
+            <SlidersHorizontal className="size-[22px] text-brand-600" weight="duotone" aria-hidden />
+            Preferences
+          </h3>
           <div className="grid gap-2 sm:grid-cols-2">
             <CheckboxField
               label="Woman instructor"
@@ -87,14 +98,18 @@ export function TrialSheet({ enquiry, onClose, onBooked }: Props) {
               onChange={(event) => {
                 setWomanInstructor(event.target.checked)
                 setSelected(null)
+                setAlternatives([])
               }}
             />
             <CheckboxField label="Pick up from home" checked={pickup} onChange={(event) => setPickup(event.target.checked)} />
           </div>
           {pickup && <TextField label="Pick-up address" className="mt-3" value={pickupAddress} onChange={(event) => setPickupAddress(event.target.value)} autoComplete="off" />}
         </section>
-        <section>
-          <h3 className="mb-3 font-display text-lg font-semibold text-gray-950">Day and time</h3>
+        <section className="border-t border-gray-200 pt-6">
+          <h3 className="mb-3 flex items-center gap-2 font-display text-lg font-semibold text-gray-950">
+            <CalendarDots className="size-[22px] text-brand-600" weight="duotone" aria-hidden />
+            Day and time
+          </h3>
           <SlotPicker
             date={date}
             onDateChange={changeDate}
