@@ -6,7 +6,7 @@ import * as finance from './service.js';
 
 export const financeRouter = Router();
 const staff = requireRole(...STAFF);
-const readers = requireRole(...STAFF, 'learner');
+const readers = requireRole(...STAFF, 'learner', 'parent');
 
 financeRouter.get('/invoices', readers, async (req, res) => {
   const { learnerId } = schema.invoiceFilter.parse(req.query);
@@ -15,7 +15,7 @@ financeRouter.get('/invoices', readers, async (req, res) => {
 
 financeRouter.get('/invoices/:id', readers, async (req, res) => {
   const bill = await finance.invoiceDetail(currentUser(req), schema.invoiceId.parse(req.params).id);
-  res.json({ lines: bill.lines, totals: bill.totals, payments: bill.payments });
+  res.set('Cache-Control', 'private, no-store').json(bill);
 });
 
 financeRouter.post('/invoices/:id/lines', staff, async (req, res) => {
@@ -24,7 +24,8 @@ financeRouter.post('/invoices/:id/lines', staff, async (req, res) => {
 });
 
 financeRouter.post('/payments', staff, async (req, res) => {
-  res.status(201).json(await finance.recordPayment(currentUser(req), schema.payment.parse(req.body)));
+  const { created, ...result } = await finance.recordPayment(currentUser(req), schema.payment.parse(req.body));
+  res.status(created ? 201 : 200).json(result);
 });
 
 financeRouter.get('/dues', staff, async (_req, res) => {

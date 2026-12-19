@@ -10,7 +10,7 @@ import type { listQuery } from './schemas.js';
 const lessonSelect = `
   SELECT l.id,l.kind,l.status,l.learner_id AS "learnerId",s.full_name AS "learnerName",
     l.enrolment_id AS "enrolmentId", l.instructor_id AS "instructorId",u.full_name AS "instructorName",
-    l.vehicle_id AS "vehicleId",v.label AS "vehicleLabel",l.starts_at AS "startsAt",l.ends_at AS "endsAt",
+    l.vehicle_id AS "vehicleId",v.label AS "vehicleLabel",v.vehicle_type AS "vehicleType",s.phone AS "learnerPhone",l.starts_at AS "startsAt",l.ends_at AS "endsAt",
     l.pickup,l.pickup_address AS "pickupAddress",l.needs_reschedule AS "needsReschedule"
   FROM lessons l JOIN learners s ON s.id=l.learner_id JOIN instructors i ON i.id=l.instructor_id
   JOIN users u ON u.id=i.user_id JOIN vehicles v ON v.id=l.vehicle_id`;
@@ -65,8 +65,7 @@ export async function calendar(date: string) {
 
 export async function rescheduleQueue() {
   const { rows: booked } = await pool.query(`
-    SELECT b.*,s.phone AS "learnerPhone" FROM (${lessonSelect} WHERE l.needs_reschedule AND l.status='booked') b
-    JOIN learners s ON s.id=b."learnerId" ORDER BY b."startsAt"`);
+    ${lessonSelect} WHERE l.needs_reschedule AND l.status='booked' ORDER BY l.starts_at`);
   const { rows: tests } = await pool.query(testSelect + " WHERE t.needs_reschedule AND t.outcome='scheduled' ORDER BY t.starts_at");
   return { lessons: booked.map(timestamps), tests: tests.map(timestamps) };
 }

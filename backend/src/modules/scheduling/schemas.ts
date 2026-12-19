@@ -3,13 +3,15 @@ import { z } from 'zod';
 const id = z.int().positive().max(2147483647);
 const queryId = z.string().regex(/^[1-9]\d*$/).transform(Number).pipe(id);
 const date = z.iso.date();
+const queryBoolean = z.enum(['true', 'false']).transform(value => value === 'true');
 const instant = z.iso.datetime({ offset: true }).transform(value => new Date(value));
 export const byId = z.object({ id: queryId });
 export const availabilityQuery = z.strictObject({
-  date, enrolmentId: queryId.optional(), vehicleType: z.enum(['car', 'scooter']).optional(),
-  womanInstructor: z.enum(['true', 'false']).transform(value => value === 'true').optional(),
-}).refine(input => input.enrolmentId ? !input.vehicleType && input.womanInstructor === undefined : !!input.vehicleType,
-  { path: ['enrolmentId'], message: 'Choose an enrolment or a vehicle type.' });
+  date, enrolmentId: queryId.optional(), lessonId: queryId.optional(), vehicleType: z.enum(['car', 'scooter']).optional(),
+  enquiryId: queryId.optional(), womanInstructor: queryBoolean.optional(), pickup: queryBoolean.optional(),
+}).refine(input => [input.lessonId, input.enrolmentId, input.vehicleType].filter(Boolean).length === 1
+  && (!!input.vehicleType || (input.womanInstructor === undefined && input.enquiryId === undefined)),
+  { path: ['enrolmentId'], message: 'Choose a lesson, an enrolment or a vehicle type.' });
 export const booking = z.strictObject({
   enrolmentId: id, startsAt: instant, pickup: z.boolean().optional(), confirmExtra: z.boolean().optional(),
 });

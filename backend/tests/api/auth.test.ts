@@ -9,7 +9,7 @@ it('signs in and rechecks the active account and its current role on each reques
   const { id, email, password } = await createUser('office');
   const login = await api().post('/api/auth/login').send({ email: email.toUpperCase(), password }).expect(200);
   const auth = `Bearer ${login.body.token}`;
-  const user = { id, role: 'office', fullName: 'Test office' };
+  const user = { id, email, role: 'office', fullName: 'Test office' };
   expect(login.body.user).toEqual(user);
   await api().get('/api/auth/me').set('Authorization', auth).expect(200, user);
   await pool.query("UPDATE users SET role='parent' WHERE id=$1", [id]);

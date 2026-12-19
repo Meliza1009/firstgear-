@@ -1,7 +1,7 @@
 import { raw, Router, type Request } from 'express';
 import { HttpError } from '../../lib/errors.js';
 import { currentUser, requireRole, STAFF } from '../../middleware/auth.js';
-import { reportBreakdown, reportGarage, restoreVehicle } from '../scheduling/disruptions.js';
+import { deleteGarage, reportBreakdown, reportGarage, restoreVehicle } from '../scheduling/disruptions.js';
 import * as schema from './schemas.js';
 import * as fleet from './service.js';
 
@@ -12,6 +12,14 @@ const id = (req: Request) => schema.byId.parse(req.params).id;
 
 fleetRouter.get('/vehicles', fleetUsers, async (_req, res) => {
   res.json(await fleet.listVehicles());
+});
+
+fleetRouter.post('/vehicles', staff, async (req, res) => {
+  res.status(201).json(await fleet.createVehicle(schema.vehicle.parse(req.body)));
+});
+
+fleetRouter.patch('/vehicles/:id', staff, async (req, res) => {
+  res.json(await fleet.updateVehicle(id(req), schema.vehicleChange.parse(req.body)));
 });
 
 fleetRouter.get('/vehicles/:id', staff, async (req, res) => {
@@ -46,6 +54,11 @@ fleetRouter.post('/vehicles/:id/breakdowns', fleetUsers, async (req, res) => {
 
 fleetRouter.post('/vehicles/:id/garage', staff, async (req, res) => {
   res.status(201).json(await reportGarage(currentUser(req), id(req), schema.garage.parse(req.body)));
+});
+
+fleetRouter.delete('/vehicle-unavailability/:id', staff, async (req, res) => {
+  await deleteGarage(id(req));
+  res.sendStatus(204);
 });
 
 fleetRouter.post('/vehicles/:id/restore', staff, async (req, res) => {
