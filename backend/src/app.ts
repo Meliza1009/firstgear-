@@ -6,6 +6,7 @@ import type { Pool, PoolClient } from 'pg';
 import { config } from './config.js';
 import { errorHandler, notFoundHandler } from './middleware/error.js';
 import { lookupsRouter } from './modules/lookups/routes.js';
+import { admissionsRouter } from './modules/admissions/routes.js';
 
 export type Role = 'office' | 'owner' | 'instructor' | 'learner' | 'parent';
 export interface AuthUser {
@@ -87,7 +88,15 @@ app.get('/health', (_req, res) => res.json({ status: 'ok' }));
 if (login) app.use('/api', login.authRouter);
 if (auth) {
   app.use('/api', auth.authenticate);
-  if (db) app.use('/api', lookupsRouter({ db, auth }));
+  if (db) {
+    app.use('/api', lookupsRouter({ db, auth }));
+    const records = await loadModule<Core['records']>('./db/records', ['lessonCounts', 'learnerHistory']);
+    const invoice = await loadModule<Core['invoice']>('./modules/finance/invoice', ['createEnrolmentInvoice']);
+    const password = await loadModule<Core['password']>('./lib/password', ['hashPassword', 'temporaryPassword']);
+    if (records && invoice && password) {
+      app.use('/api', admissionsRouter({ db, auth, records, invoice, password }));
+    }
+  }
   for (const name of ['scheduling', 'fleet', 'finance', 'reports']) {
     const key = name + 'Router';
     const routes = await loadModule<Record<string, Router>>('./modules/' + name + '/routes', [key]);
