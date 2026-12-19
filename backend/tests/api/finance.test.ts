@@ -18,29 +18,29 @@ async function invoice(learner: { id: number; enrolmentId: number }) {
   return bill;
 }
 
-function pay(auth: { Authorization: string }, invoiceId: number, amountPaise: number, method: 'cash' | 'card' | 'upi') {
-  return api().post('/api/payments').set(auth).send({ invoiceId, amountPaise, method });
+function pay(auth: string, invoiceId: number, amountPaise: number, method: 'cash' | 'card' | 'upi') {
+  return api().post('/api/payments').set('Authorization', auth).send({ invoiceId, amountPaise, method });
 }
 
 it('A19 shows separate school, sample GST and government amounts in the API and printed bill', async () => {
   const { learners: [learner], office } = await operationsFixture();
   const bill = await invoice(learner);
   const url = `/api/invoices/${bill.id}`;
-  await api().post(`${url}/lines`).set(office.auth).send({
+  await api().post(`${url}/lines`).set('Authorization', office.auth).send({
     category: 'government_fee', amountPaise: 25000, description: 'RTO <fees> & forms',
   }).expect(201);
   const totals = {
     schoolPaise: 889831, gstPaise: 160169, governmentPaise: 25000,
     totalPaise: 1075000, paidPaise: 0, balancePaise: 1075000,
   };
-  const { body } = await api().get(url).set(learner.auth).expect(200);
+  const { body } = await api().get(url).set('Authorization', learner.auth).expect(200);
   expect(body.totals).toEqual(totals);
   expect(body.lines).toHaveLength(3);
   expect(body.payments).toEqual([]);
-  const list = await api().get('/api/invoices').set(learner.auth).expect(200);
+  const list = await api().get('/api/invoices').set('Authorization', learner.auth).expect(200);
   expect(list.body).toMatchObject([{ ...bill, ...totals, learnerId: learner.id, issuedOn: '2026-12-21' }]);
 
-  const printed = await api().get(`${url}/print`).set(learner.auth).expect(200).expect('Content-Type', /text\/html/);
+  const printed = await api().get(`${url}/print`).set('Authorization', learner.auth).expect(200).expect('Content-Type', /text\/html/);
   expect(printed.text).toContain(bill.invoiceNo);
   expect(printed.text).toContain('RTO &lt;fees&gt; &amp; forms');
   expect(printed.text).not.toContain('<fees>');
@@ -62,7 +62,7 @@ it('A20 collects two ₹5,250 instalments, retains the methods and rejects an ov
   const rejected = await pay(office.auth, bill.id, 1, 'cash').expect(409);
   expect(rejected.body).toMatchObject({ code: 'EXCEEDS_BALANCE', details: { balancePaise: 0 } });
 
-  const { body } = await api().get(`/api/invoices/${bill.id}`).set(office.auth).expect(200);
+  const { body } = await api().get(`/api/invoices/${bill.id}`).set('Authorization', office.auth).expect(200);
   expect(body.totals).toMatchObject({ totalPaise: 1050000, paidPaise: 1050000, balancePaise: 0 });
   expect(body.payments).toHaveLength(2);
   expect(body.payments.map((p: { method: string }) => p.method).sort()).toEqual(['card', 'upi']);
@@ -92,7 +92,7 @@ it('A21 aggregates bills and payments independently per learner, largest balance
   await pay(office.auth, (await invoice(a)).id, 450000, 'upi').expect(201);
   await pay(office.auth, (await invoice(b)).id, 100000, 'upi').expect(201);
   await pay(office.auth, (await invoice(c)).id, 1050000, 'cash').expect(201);
-  const { body } = await api().get('/api/dues').set(office.auth).expect(200);
+  const { body } = await api().get('/api/dues').set('Authorization', office.auth).expect(200);
   expect(body).toMatchObject([
     { learner: { id: b.id, fullName: 'Test learner 2' }, billedPaise: 1050000, paidPaise: 100000, balancePaise: 950000 },
     { learner: { id: a.id, fullName: 'Test learner 1' }, billedPaise: 2100000, paidPaise: 1250000, balancePaise: 850000 },
@@ -106,16 +106,16 @@ it('limits invoice reads and printing to staff and the billed learner, with paym
   const bill = await invoice(a);
   const url = `/api/invoices/${bill.id}`;
   await api().get(`${url}/print`).expect(401);
-  await api().get(`${url}/print`).set(owner.auth).expect(200);
-  await api().get('/api/invoices').set(b.auth).expect(200, []);
+  await api().get(`${url}/print`).set('Authorization', owner.auth).expect(200);
+  await api().get('/api/invoices').set('Authorization', b.auth).expect(200, []);
   for (const actor of [b, teacher, parent]) {
-    await api().get('/api/invoices').query({ learnerId: a.id }).set(actor.auth).expect(403);
-    await api().get(url).set(actor.auth).expect(403);
-    await api().get(`${url}/print`).set(actor.auth).expect(403);
+    await api().get('/api/invoices').query({ learnerId: a.id }).set('Authorization', actor.auth).expect(403);
+    await api().get(url).set('Authorization', actor.auth).expect(403);
+    await api().get(`${url}/print`).set('Authorization', actor.auth).expect(403);
   }
-  await api().get('/api/dues').set(a.auth).expect(403);
+  await api().get('/api/dues').set('Authorization', a.auth).expect(403);
   await pay(a.auth, bill.id, 100, 'cash').expect(403);
-  await api().post(`${url}/lines`).set(a.auth).send({
+  await api().post(`${url}/lines`).set('Authorization', a.auth).send({
     category: 'government_fee', description: 'Application', amountPaise: 5000,
   }).expect(403);
 });

@@ -71,7 +71,7 @@ it('A7 rolls back both reservations and the lesson when a move fails', async () 
   )).rows;
   const before = await snapshot();
   expect(before).toHaveLength(2);
-  const failed = await api().post(`/api/lessons/${id}/move`).set(a.auth)
+  const failed = await api().post(`/api/lessons/${id}/move`).set('Authorization', a.auth)
     .send({ startsAt: at('11:00') }).expect(409);
   expect(failed.body.code).toBe('SLOT_UNAVAILABLE');
   expect(await snapshot()).toEqual(before);
@@ -88,7 +88,7 @@ it('A8 counts learner cancellation at 2 h 59 min only, and never school cancella
   const third = await reserve('12:00');
   const cancel = (id: number, time: string, auth = learner.auth) => {
     clock.setTestNow(new Date(at(time)));
-    return api().post(`/api/lessons/${id}/cancel`).set(auth);
+    return api().post(`/api/lessons/${id}/cancel`).set('Authorization', auth);
   };
   await cancel(first, '07:00').expect(200, { status: 'cancelled', counted: false });
   await cancel(second, '08:01').expect(200, { status: 'cancelled_late', counted: true });
@@ -102,13 +102,13 @@ it('A9 reduces lessons left on completion and charges one confirmed extra lesson
   const { learners: [learner], office } = await operationsFixture({ lessonsPurchased: 1 });
   const booked = await bookLesson(learner.auth, learner.enrolmentId, at('07:00')).expect(201);
   const progress = async () => (await api().get(`/api/learners/${learner.id}/progress`)
-    .set(learner.auth).expect(200)).body.lessons;
+    .set('Authorization', learner.auth).expect(200)).body.lessons;
   expect(await progress()).toMatchObject({ counted: 0, left: 1 });
   clock.setTestNow(new Date(at('07:45')));
   const { rows: [skill] } = await pool.query(
     "INSERT INTO skills (name, vehicle_type) VALUES ('Steering', 'car') RETURNING id",
   );
-  await api().post(`/api/lessons/${booked.body.id}/complete`).set(office.auth)
+  await api().post(`/api/lessons/${booked.body.id}/complete`).set('Authorization', office.auth)
     .send({ actualMinutes: 45, note: 'Practised steering', ratings: [{ skillId: skill.id, rating: 2 }] })
     .expect(200);
   expect(await progress()).toMatchObject({ counted: 1, left: 0 });
@@ -134,22 +134,22 @@ it('keeps the existing learner on trial booking and scopes lists and availabilit
     "INSERT INTO enquiries(learner_id,source,vehicle_type) VALUES ($1,'call','car') RETURNING id", [a.id],
   );
   const trialUrl = `/api/enquiries/${enquiry.id}/trial`;
-  const options = await api().get('/api/availability').set(office.auth)
+  const options = await api().get('/api/availability').set('Authorization', office.auth)
     .query({ date: '2026-12-21', vehicleType: 'car', womanInstructor: true }).expect(200);
   expect(options.body.slots).toContain(at('19:15'));
   expect(options.body.slots).not.toContain(at('19:30'));
-  const trial = await api().post(trialUrl).set(office.auth)
+  const trial = await api().post(trialUrl).set('Authorization', office.auth)
     .send({ startsAt: at('10:00'), womanInstructor: true, pickup: true, pickupAddress: 'South gate' }).expect(201);
   expect(trial.body).toMatchObject({ kind: 'trial', learnerId: a.id, enrolmentId: null, instructorId: instructors[0].id,
     pickupAddress: 'South gate', startsAt: at('10:00'), endsAt: at('10:45') });
-  await api().post(trialUrl).set(office.auth).send({ startsAt: at('11:00') }).expect(409);
+  await api().post(trialUrl).set('Authorization', office.auth).send({ startsAt: at('11:00') }).expect(409);
   expect((await pool.query('SELECT status,learner_id FROM enquiries')).rows).toEqual([{ status: 'trial_booked', learner_id: a.id }]);
-  expect((await api().get('/api/calendar?date=2026-12-21').set(office.auth).expect(200)).body.lessons).toEqual([trial.body]);
-  await api().get('/api/lessons').set(b.auth).expect(200, []);
-  await api().get('/api/lessons').set(instructors[1].auth).expect(200, []);
-  await api().get('/api/lessons').set(b.auth).query({ learnerId: a.id }).expect(403);
-  await api().get('/api/availability').set(b.auth).query({ enrolmentId: a.enrolmentId, date: '2026-12-21' }).expect(403);
-  await api().post(`/api/lessons/${trial.body.id}/cancel`).set(b.auth).expect(403);
+  expect((await api().get('/api/calendar?date=2026-12-21').set('Authorization', office.auth).expect(200)).body.lessons).toEqual([trial.body]);
+  await api().get('/api/lessons').set('Authorization', b.auth).expect(200, []);
+  await api().get('/api/lessons').set('Authorization', instructors[1].auth).expect(200, []);
+  await api().get('/api/lessons').set('Authorization', b.auth).query({ learnerId: a.id }).expect(403);
+  await api().get('/api/availability').set('Authorization', b.auth).query({ enrolmentId: a.enrolmentId, date: '2026-12-21' }).expect(403);
+  await api().post(`/api/lessons/${trial.body.id}/cancel`).set('Authorization', b.auth).expect(403);
 });
 
 it('does not allocate a second pair or bill twice when the same learner submits concurrently', async () => {
@@ -161,7 +161,7 @@ it('does not allocate a second pair or bill twice when the same learner submits 
   expect(refused.body.details.alternatives[0]).toBe(at('09:45'));
   expect((await pool.query('SELECT FROM reservations')).rowCount).toBe(2);
   expect((await pool.query('SELECT FROM invoices')).rowCount).toBe(0);
-  const { body } = await api().get('/api/availability').set(a.auth)
+  const { body } = await api().get('/api/availability').set('Authorization', a.auth)
     .query({ enrolmentId: a.enrolmentId, date: '2026-12-21' }).expect(200);
   expect(body.slots).not.toContain(at('09:15'));
   expect(body.slots).toContain(at('09:45'));
@@ -177,7 +177,7 @@ it('checks the requested time before asking for payment and blocks late moves', 
     expect(r.body.code).toBe('OUTSIDE_HOURS');
   }
   const move = (auth: typeof a.auth) => api().post(`/api/lessons/${body.id}/move`)
-    .set(auth).send({ startsAt: at('19:15') });
+    .set('Authorization', auth).send({ startsAt: at('19:15') });
   expect((await move(a.auth).expect(409)).body.code).toBe('TOO_LATE_TO_MOVE');
   expect((await move(office.auth).expect(200)).body.endsAt).toBe(at('20:00'));
 });
