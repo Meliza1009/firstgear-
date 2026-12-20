@@ -1,4 +1,4 @@
-import { lazy } from 'react'
+import { lazy, Suspense } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { useAuth } from './auth/context'
 import { RequireRole } from './auth/RequireRole'
@@ -6,9 +6,9 @@ import { PageSpinner } from './components/ui'
 import { MobileLayout } from './layouts/MobileLayout'
 import { StaffLayout } from './layouts/StaffLayout'
 import { HOME, INSTRUCTOR_TABS, LEARNER_TABS, PARENT_TABS } from './navigation'
-import LoginPage from './pages/LoginPage'
 import NotFoundPage from './pages/NotFoundPage'
 
+const LoginPage = lazy(() => import('./pages/LoginPage'))
 const TodayPage = lazy(() => import('./pages/office/TodayPage'))
 const EnrolPage = lazy(() => import('./pages/office/EnrolPage'))
 const LearnersPage = lazy(() => import('./pages/office/LearnersPage'))
@@ -58,7 +58,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/" element={<Home />} />
-      <Route path="/login" element={<LoginPage />} />
+      <Route path="/login" element={<Suspense fallback={<PageSpinner />}><LoginPage /></Suspense>} />
 
       <Route element={<RequireRole roles={['owner', 'office']} />}>
         <Route element={<StaffLayout />}>

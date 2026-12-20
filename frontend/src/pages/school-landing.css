@@ -1,0 +1,595 @@
+html:has(.school-landing) {
+  scroll-behavior: smooth;
+}
+
+.school-landing {
+  --masthead: clamp(4.5rem, 9svh, 6rem);
+  --sky: #b7e5fc;
+  background: white;
+  color: var(--color-gray-950);
+}
+
+.school-width {
+  width: min(85%, 96rem);
+  margin-inline: auto;
+}
+
+.school-header {
+  height: var(--masthead);
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 20;
+  margin-bottom: calc(-1 * var(--masthead));
+  transition: background-color 220ms, box-shadow 220ms;
+}
+
+.school-header[data-solid="true"] {
+  background: white;
+  box-shadow: 0 1px 0 rgb(11 30 60 / 0.08);
+}
+
+.school-menu-toggle {
+  display: none;
+}
+
+.school-links {
+  display: flex;
+  gap: clamp(1.5rem, 3vw, 3.5rem);
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.school-links a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--color-gray-800);
+  font-weight: 600;
+  transition: color 180ms;
+}
+
+.school-links a::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  border-radius: 1rem;
+  background: currentColor;
+  transform: scaleX(0);
+  transition: transform 200ms;
+}
+
+.school-links a[aria-current],
+.school-links a:hover {
+  color: var(--color-brand-700);
+}
+
+.school-links a[aria-current]::after {
+  transform: scaleX(1);
+}
+
+.school-login-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.625rem;
+  min-height: 2.75rem;
+  padding-inline: 1.25rem;
+  color: white;
+  background: var(--color-gray-950);
+  font-weight: 600;
+  border-radius: 0.75rem;
+  transition: transform 200ms, background-color 200ms;
+}
+
+.school-login-link:hover {
+  background: var(--color-brand-700);
+  transform: translateY(-2px);
+}
+
+.school-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+  background-color: var(--sky);
+}
+
+.school-panorama {
+  position: absolute;
+  z-index: -1;
+  inset: auto 0 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 37% bottom;
+}
+
+.school-intro {
+  /* Reveal the beginning of the course guide, letting the form grow for errors. */
+  min-height: clamp(37rem, 83svh, min(84vw, 70rem));
+  display: grid;
+  grid-template-columns: 1fr clamp(25rem, 33.3vw, 30rem);
+  align-items: center;
+  padding-block: calc(var(--masthead) + 0.75rem) 1.75rem;
+  gap: 2rem;
+}
+
+.school-copy {
+  align-self: start;
+  padding-top: clamp(0.75rem, 8svh - 2.5rem, 4rem);
+}
+
+.school-copy h1 {
+  margin: 0.85rem 0 0;
+  font-weight: 700;
+  font-size: clamp(3.5rem, min(6.15vw, 9svh), 7rem);
+  letter-spacing: -0.045em;
+  line-height: 0.995;
+}
+
+.school-copy h1 span {
+  display: inline-block;
+  color: var(--color-brand-600);
+  transform: translateX(-0.08em) skewX(-10deg);
+  transform-origin: bottom;
+}
+
+.explore-link {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  min-height: 3.25rem;
+  align-items: center;
+  gap: 0.625rem;
+  padding: 0.25rem 1.75rem 0;
+  border-radius: 1.75rem 1.75rem 0 0;
+  background: white;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: color 180ms;
+}
+
+.explore-link svg, .explore-link:hover {
+  color: var(--color-brand-700);
+}
+
+.explore-link:focus-visible {
+  outline-offset: -4px;
+}
+
+.school-login {
+  scroll-margin-top: 100svh;
+  width: 100%;
+  border-radius: 1.625rem;
+  padding: clamp(1.75rem, 2.75vw, 2.75rem);
+  background: white;
+  box-shadow: 0 24px 72px -22px rgb(8 30 77 / 0.32), 0 3px 10px rgb(8 30 77 / 0.04);
+}
+
+.school-login:focus {
+  outline: none;
+}
+
+.school-login h2 {
+  font-size: clamp(2rem, 2.75vw, 2.5rem);
+  letter-spacing: -0.04em;
+  line-height: 1.1;
+  font-weight: 700;
+}
+
+.school-section {
+  padding-block: clamp(4rem, 7.2vw, 8rem);
+}
+
+.school-landing :is(#courses, #how-it-works, #faq) {
+  scroll-margin-top: var(--masthead);
+}
+
+.school-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.8rem;
+  font: 700 0.9375rem/1 var(--font-sign);
+  text-transform: uppercase;
+  letter-spacing: 0.095em;
+  color: var(--color-brand-700);
+}
+
+.school-kicker::before {
+  content: '';
+  width: 1.25rem;
+  height: 0.9rem;
+  transform: skewX(-28deg) translateX(3px);
+  background: linear-gradient(to right, #ff5b26 22%, transparent 22% 33%, var(--color-brand-600) 33%);
+}
+
+.school-title {
+  margin-top: 0.85rem;
+  font-size: clamp(2.25rem, 3.65vw, 4.25rem);
+  line-height: 1.05;
+  letter-spacing: -0.045em;
+  font-weight: 700;
+}
+
+.school-courses {
+  display: grid;
+  padding-top: clamp(2rem, 5svh, 5rem);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  align-content: center;
+  gap: 2.25rem clamp(3rem, 7vw, 8rem);
+}
+
+.course-art {
+  grid-area: 1 / 1 / 3 / 2;
+  align-self: start;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 1.75rem;
+}
+
+.course-heading {
+  align-self: end;
+}
+
+.school-course {
+  border-top: 1px solid var(--color-gray-200);
+}
+
+.school-course:last-child {
+  border-bottom: 1px solid var(--color-gray-200);
+}
+
+.school-course button {
+  min-height: 4.75rem;
+  padding-block: 1rem;
+  transition: color 180ms;
+}
+
+.school-course button:hover,
+.school-course[data-open="true"] button {
+  color: var(--color-brand-700);
+}
+
+.course-duration,
+.course-duration-mobile {
+  color: var(--color-gray-600);
+  font-weight: 500;
+  font-size: 0.9375rem;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.course-duration-mobile {
+  display: none;
+}
+
+.course-details {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 280ms var(--ease-snappy);
+}
+
+.school-course[data-open="true"] .course-details {
+  grid-template-rows: 1fr;
+}
+
+.course-description {
+  padding: 0 0 1.5rem 2.6875rem;
+  max-width: 35rem;
+  line-height: 1.6;
+  color: var(--color-gray-600);
+}
+
+.school-steps {
+  background-color: var(--color-brand-50);
+}
+
+.school-stops {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 3rem;
+  margin-top: clamp(2.25rem, 4vw, 4.5rem);
+}
+
+.school-stops::before,
+.school-stops::after {
+  content: '';
+  position: absolute;
+  left: 2rem;
+  top: calc(2.25rem - 1px);
+  right: calc(25% - 3rem);
+  height: 2px;
+  background: repeating-linear-gradient(to right, var(--color-brand-200) 0 8px, transparent 8px 16px);
+}
+
+.school-stops::after {
+  background: var(--color-brand-600);
+  transform-origin: left;
+}
+
+.school-stops li {
+  position: relative;
+  z-index: 1;
+}
+
+.school-stop-icon {
+  display: grid;
+  place-items: center;
+  width: 4.5rem;
+  height: 4.5rem;
+  margin-bottom: 1.75rem;
+  background: white;
+  color: var(--color-brand-600);
+  border: 2px solid var(--color-brand-200);
+  border-radius: 50%;
+}
+
+.school-step-number {
+  margin-bottom: 0.625rem;
+  font: 700 1rem/1 var(--font-sign);
+  color: var(--color-brand-700);
+  letter-spacing: 0.06em;
+}
+
+.school-faq {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.2fr);
+  gap: 3rem;
+}
+
+.school-questions details {
+  border-bottom: 1px solid var(--color-gray-200);
+}
+
+.school-questions details:first-child {
+  border-top: 1px solid var(--color-gray-200);
+}
+
+.school-questions summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-block: 1.5rem;
+  font-size: 1.25rem;
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  list-style: none;
+  cursor: pointer;
+  transition: color 200ms;
+}
+
+.school-questions summary::-webkit-details-marker {
+  display: none;
+}
+
+.school-questions svg {
+  flex-shrink: 0;
+  transition: transform 220ms;
+}
+
+.school-questions details[open] svg {
+  transform: rotate(45deg);
+}
+
+.school-questions :is([open] summary, summary:hover) {
+  color: var(--color-brand-700);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .explore-link svg {
+    animation: scroll-hint 1.5s ease-in-out 3;
+  }
+  @supports (animation-timeline: view()) {
+    .school-hero { view-timeline-name: --school-hero; }
+    .school-panorama {
+      animation: passing-scenery linear both;
+      animation-timeline: --school-hero;
+      animation-range: exit 0% exit 100%;
+    }
+    .school-stops::after {
+      animation: drive-line linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 45%;
+    }
+    .school-stops li, .school-questions details {
+      animation: school-appear linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 14%;
+    }
+  }
+}
+
+@keyframes scroll-hint {
+  0%, 60%, 100% { transform: translateY(0); }
+  30% { transform: translateY(5px); }
+}
+@keyframes passing-scenery {
+  to { transform: translateY(12%); }
+}
+@keyframes drive-line {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+@keyframes school-appear {
+  from { opacity: 0.15; transform: translateY(1.5rem); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (min-aspect-ratio: 2/1) and (min-width: 60rem) {
+  .school-panorama { object-position: 37% 88%; }
+  .school-copy { padding-top: 0.5rem; }
+  .school-copy h1 { font-size: clamp(3rem, 8svh, 7rem); }
+}
+
+@media (min-width: 60rem) and (height < 54rem) {
+  .school-login { padding-block: 1.5rem; }
+  .school-login form { margin-top: 1.25rem; gap: 0.875rem; }
+  .school-login section { margin-top: 1.25rem; }
+}
+
+@media (60rem <= width < 74rem) {
+  .school-intro { padding-bottom: 4rem; }
+}
+
+/* Put the cue above the fold when the form is taller than the window. */
+@media (width < 60rem), (height < 43rem) {
+  .explore-link {
+    transform: none;
+    min-height: 2.75rem;
+    padding: 0 0.875rem;
+    border-radius: 2rem;
+    box-shadow: 0 2px 12px rgb(11 30 60 / 0.2);
+    font-size: 0.9375rem;
+    gap: 0.375rem;
+  }
+  .explore-link svg { width: 1.125rem; }
+}
+
+@media (width >= 60rem) and (height < 43rem) {
+  .explore-link {
+    position: static;
+    margin-top: 1.25rem;
+  }
+}
+
+@media (max-aspect-ratio: 4/3) and (min-width: 60rem) {
+  .school-panorama { object-position: 30% bottom; }
+}
+
+@media (width <= 75rem) {
+  .school-width { width: 90%; }
+  .school-stops { gap: 1.625rem; }
+  .school-courses { column-gap: 2.5rem; }
+  .school-copy h1 { font-size: max(3rem, min(6.4vw, 10svh)); }
+}
+
+@media (width < 60rem) {
+  .school-landing { --masthead: 4.5rem; }
+  .school-width { width: min(90%, 40rem); }
+  .school-header .school-width { width: 90%; }
+  .school-header img { width: 9rem; }
+  .school-menu-toggle {
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    margin: 0 -0.5rem 0 0.75rem;
+  }
+  .school-login-link {
+    margin-left: auto;
+    padding-inline: 1rem;
+    font-size: 0.9375rem;
+  }
+  .school-links {
+    display: none;
+    top: 100%;
+    left: 0;
+    right: 0;
+    transform: none;
+    background: white;
+    padding: 0 5% 1rem;
+    box-shadow: 0 12px 18px -14px rgb(11 30 60 / 0.2);
+  }
+  .school-links[data-open="true"] { display: grid; gap: 0.25rem; }
+  .school-links a::after { display: none; }
+  .school-intro {
+    grid-template-columns: minmax(0, 1fr);
+    width: min(90%, 29rem);
+    min-height: auto;
+    padding-block: var(--masthead) 1.25rem;
+    gap: 0;
+  }
+  .school-hero {
+    --poster-height: clamp(17.5rem, 65vw, 27rem);
+    background: var(--color-brand-50);
+  }
+  .school-panorama {
+    height: var(--poster-height);
+    inset: 0;
+    object-position: 8% bottom;
+  }
+  .school-copy { display: contents; }
+  .school-copy > p { display: none; }
+  .school-copy h1 {
+    height: calc(var(--poster-height) - var(--masthead));
+    padding-top: 0.25rem;
+    margin: 0;
+    font-size: clamp(2.25rem, 7.25vw, 3.25rem);
+  }
+  .explore-link {
+    inset: min(var(--poster-height) - 5.5rem, 100svh - 4rem) 5% auto auto;
+  }
+  .school-login {
+    scroll-margin-top: calc(var(--masthead) + 0.875rem);
+    margin-top: -0.875rem;
+    padding: clamp(1.25rem, 4.6vw, 2.25rem);
+    border-radius: 1.25rem;
+    box-shadow: 0 6px 30px -10px rgb(8 30 77 / 0.18);
+  }
+  .school-courses, .school-faq {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2rem;
+  }
+  .school-courses { padding-top: clamp(1.25rem, 5vw, 2.25rem); }
+  .course-art {
+    grid-area: auto;
+    height: auto;
+    aspect-ratio: 4/3;
+    border-radius: 1.25rem;
+  }
+  .school-stops {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2rem;
+  }
+  .school-stops li { display: flex; gap: 1.25rem; }
+  .school-stop-icon { flex-shrink: 0; width: 3.5rem; height: 3.5rem; margin-bottom: 0; }
+  .school-step-number { margin-bottom: 0.35rem; }
+  .school-stops::before, .school-stops::after {
+    inset: 1.75rem auto auto calc(1.75rem - 1px);
+    width: 2px;
+    height: calc(100% - 6rem);
+    background: var(--color-brand-200);
+    animation: none;
+  }
+  .school-stops li:last-child::after {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: 2rem auto 0 0;
+    background: var(--color-brand-50);
+    width: 3.5rem;
+  }
+}
+
+@media (width < 32rem) {
+  .school-header img { width: 8.25rem; }
+  .school-login-link { min-height: 2.5rem; }
+  .course-duration { display: none; }
+  .course-duration-mobile { display: block; margin-bottom: 0.25rem; color: var(--color-brand-800); }
+  .course-description { padding-left: 2.4375rem; }
+  .school-login h2 { font-size: 1.875rem; }
+  .school-questions summary { font-size: 1.125rem; }
+}
+
+@media (width < 22.5rem) {
+  .explore-link {
+    padding-inline: 0.5rem;
+    font-size: 0.875rem;
+    gap: 0.25rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:has(.school-landing) { scroll-behavior: auto; }
+}
