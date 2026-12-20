@@ -1,0 +1,50 @@
+name: FirstGear checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: firstgear
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: firstgear_test
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://firstgear:ci-only@127.0.0.1:5432/firstgear_test
+      TEST_DATABASE_URL: postgres://firstgear:ci-only@127.0.0.1:5432/firstgear_test
+      FRONTEND_URL: http://127.0.0.1:5173
+      VITE_API_URL: http://127.0.0.1:4000/api
+      VITE_SAMPLE_DATA: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+      - run: npm ci --prefix backend && npm ci --prefix frontend
+      - run: npm run lint --prefix backend && npm run build --prefix backend
+      - run: npm run build --prefix frontend
+      - run: npm run migrate --prefix backend
+      - run: npm test --prefix backend
+      - name: Exercise the built app in Firefox
+        env:
+          DEMO_PASSWORD: local-ci-demo-only
+          ALLOW_SEED_RESET: 'true'
+        run: |
+          npm run seed --prefix backend -- --reset --demo-now=2026-12-21T06:10:00+05:30
+          npm start --prefix backend &
+          npm run preview --prefix frontend -- --host 127.0.0.1 --port 5173 --strictPort &
+          geckodriver --port 4444 > "$RUNNER_TEMP/geckodriver.log" 2>&1 &
+          for url in http://127.0.0.1:4000/health http://127.0.0.1:5173 http://127.0.0.1:4444/status; do
+            curl --fail --silent --retry 15 --retry-connrefused --retry-delay 1 "$url" >/dev/null
+          done
+          python3 .github/tests/browser.py
