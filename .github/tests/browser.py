@@ -1,6 +1,8 @@
 """Run against the CI Firefox WebDriver, built frontend and seeded API."""
 import json
 import os
+from pathlib import Path
+import subprocess
 import time
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -18,7 +20,7 @@ def command(method, path, data=None):
 
 
 session = command("POST", "/session", {"capabilities": {"alwaysMatch": {
-    "browserName": "firefox", "moz:firefoxOptions": {"args": ["-headless"]}
+    "browserName": "firefox", "moz:firefoxOptions": {"args": ["-headless"]}, "webSocketUrl": True
 }}})
 base = "/session/" + session["sessionId"]
 origin = os.environ["FRONTEND_URL"]
@@ -39,6 +41,16 @@ def wait_for(condition):
 def element(selector):
     result = command("POST", base + "/element", {"using": "css selector", "value": selector})
     return base + "/element/" + result["element-6066-11e4-a52e-4f735466cecf"]
+
+
+def check_mobile_width():
+    # Firefox can clamp the outer window to 500px. BiDi resizes the page itself.
+    if js("return window.innerWidth !== 360 || window.innerHeight !== 800"):
+        subprocess.run([
+            "node", Path(__file__).with_name("mobile-viewport.mjs"),
+            session["capabilities"]["webSocketUrl"], command("GET", base + "/window"),
+        ], check=True, timeout=15)
+    wait_for("window.innerWidth === 360 && document.documentElement.scrollWidth <= 360")
 
 
 def check_role_routes(home):
@@ -77,8 +89,7 @@ try:
         command("POST", element("button[type=submit]") + "/click", {})
         wait_for(f"location.pathname === {json.dumps(home)} && document.body.innerText.includes({json.dumps(marker)})")
         if home in ["/parent", "/learner", "/instructor"]:
-            command("POST", base + "/window/rect", {"width": 360, "height": 800})
-            wait_for("window.innerWidth === 360 && document.documentElement.scrollWidth <= 360")
+            check_mobile_width()
         check_role_routes(home)
         print("Passed", role, "dashboard and role redirects")
 
